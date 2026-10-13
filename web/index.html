@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A new Flutter project.">
+
+  <!-- Mobile viewport & iOS standalone app config -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Findy">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Findy - AI 스마트 분실물 매칭</title>
+  <link rel="manifest" href="manifest.json">
+
+  <!-- 카카오 지도 API (Kakao Maps JS SDK) -->
+  <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=a5adf68d8a9557b5fa4b7c80205da47e&libraries=services,clusterer"></script>
+  <style>
+    body {
+      background-color: #673AB7;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+    #loading-indicator {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      color: white;
+    }
+    .spinner {
+      width: 48px;
+      height: 48px;
+      border: 4px solid rgba(255, 255, 255, 0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 1s ease-in-out infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .app-title {
+      margin-top: 18px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+    }
+    .app-desc {
+      margin-top: 6px;
+      font-size: 13px;
+      opacity: 0.8;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading-indicator">
+    <div class="spinner"></div>
+    <div class="app-title">Findy</div>
+    <div class="app-desc">앱을 안전하게 불러오는 중...</div>
+  </div>
+
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var loader = document.getElementById('loading-indicator');
+      if (loader) {
+        loader.remove();
+      }
+    });
+
+    // 카카오 지도 인스턴스 저장소
+    window._kakaoMaps = window._kakaoMaps || {};
+    window._kakaoMarkers = window._kakaoMarkers || {};
+
+    window.initKakaoMap = function (containerId, lat, lng, level) {
+      if (!window.kakao || !window.kakao.maps) {
+        console.warn('Kakao maps SDK not loaded yet');
+        return;
+      }
+      kakao.maps.load(function () {
+        var container = document.getElementById(containerId);
+        if (!container) return;
+
+        var center = new kakao.maps.LatLng(lat, lng);
+        var options = {
+          center: center,
+          level: level || 4
+        };
+
+        var map = new kakao.maps.Map(container, options);
+        window._kakaoMaps[containerId] = map;
+
+        // 지도 확대 축소 컨트롤
+        var zoomControl = new kakao.maps.ZoomControl();
+        map.addControl(zoomControl, kakao.maps.ControlPosition.RIGHT);
+
+        // 내 위치 오버레이 마커
+        var userMarkerContent = '<div style="background-color:#2979FF;color:white;padding:4px 8px;border-radius:12px;font-size:11px;font-weight:bold;box-shadow:0 2px 6px rgba(0,0,0,0.3);display:flex;align-items:center;gap:4px;"><span style="display:inline-block;width:8px;height:8px;background:#fff;border-radius:50%;"></span>내 위치</div>';
+        var userCustomOverlay = new kakao.maps.CustomOverlay({
+          position: center,
+          content: userMarkerContent,
+          yAnchor: 1
+        });
+        userCustomOverlay.setMap(map);
+      });
+    };
+
+    window.updateKakaoMapCenter = function (containerId, lat, lng) {
+      var map = window._kakaoMaps[containerId];
+      if (map && window.kakao && window.kakao.maps) {
+        var moveLatLon = new kakao.maps.LatLng(lat, lng);
+        map.panTo(moveLatLon);
+      }
+    };
+
+    window.setKakaoMapMarkers = function (containerId, markers) {
+      var map = window._kakaoMaps[containerId];
+      if (!map || !window.kakao || !window.kakao.maps) return;
+
+      // 기존 마커 제거
+      if (window._kakaoMarkers[containerId]) {
+        window._kakaoMarkers[containerId].forEach(function (m) {
+          m.setMap(null);
+        });
+      }
+      window._kakaoMarkers[containerId] = [];
+
+      markers.forEach(function (item) {
+        var pos = new kakao.maps.LatLng(item.lat, item.lng);
+        var isFound = item.type === 'found';
+        var bgColor = isFound ? '#43A047' : '#E53935';
+        var badgeText = isFound ? '습득' : '분실';
+
+        var content = document.createElement('div');
+        content.style.cursor = 'pointer';
+        content.style.backgroundColor = bgColor;
+        content.style.color = 'white';
+        content.style.padding = '4px 8px';
+        content.style.borderRadius = '14px';
+        content.style.fontSize = '11px';
+        content.style.fontWeight = 'bold';
+        content.style.boxShadow = '0 2px 6px rgba(0,0,0,0.35)';
+        content.style.whiteSpace = 'nowrap';
+        content.innerHTML = '[' + badgeText + '] ' + item.title;
+
+        content.onclick = function () {
+          if (window.onKakaoMarkerClick) {
+            window.onKakaoMarkerClick(item.id);
+          }
+        };
+
+        var overlay = new kakao.maps.CustomOverlay({
+          position: pos,
+          content: content,
+          yAnchor: 1.2
+        });
+        overlay.setMap(map);
+        window._kakaoMarkers[containerId].push(overlay);
+      });
+    };
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

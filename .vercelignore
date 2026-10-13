@@ -1,0 +1,12 @@
+*.apk
+build/app/
+build/windows/
+build/linux/
+build/macos/
+build/ios/
+android/
+ios/
+linux/
+macos/
+windows/
+.dart_tool/

@@ -1,0 +1,548 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import 'package:findy_app/core/theme/app_theme.dart';
+import 'package:findy_app/features/shared/domain/entities.dart';
+import 'package:findy_app/features/shared/presentation/providers.dart';
+import 'package:findy_app/shared/widgets/common_widgets.dart';
+
+/// AI 분실/습득물 매칭 추천 화면
+class MatchingRecommendScreen extends ConsumerWidget {
+  final String targetItemId;
+
+  const MatchingRecommendScreen({super.key, required this.targetItemId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(itemsProvider);
+    final currentItem = items.firstWhere(
+      (item) => item.id == targetItemId,
+      orElse: () => items.first,
+    );
+
+    // 반대 유형의 물건들을 매칭 후보로 검색
+    final candidates = items.where((i) => i.id != currentItem.id).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('AI 스마트 매칭 추천'),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 내 등록 물건 카드
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.primary, width: 1.5),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.bookmark, color: AppColors.primary, size: 20),
+                      const SizedBox(width: 6),
+                      const Text(
+                        '내가 등록한 물품 기준',
+                        style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                      ),
+                      const Spacer(),
+                      currentItem.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    currentItem.title,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '위치: ${currentItem.locationName}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  if (currentItem.aiFeature != null) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      children: currentItem.aiFeature!.tags.map((t) => AppBadge.ai('#$t')).toList(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                const Icon(Icons.auto_awesome, color: AppColors.primary),
+                const SizedBox(width: 8),
+                const Text(
+                  'AI 분석 유사도 높은 물품 추천',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // 추천 후보 목록
+            if (candidates.isEmpty)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Text('현재 일치하는 추천 물품이 없습니다.'),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: candidates.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 14),
+                itemBuilder: (context, index) {
+                  final candidate = candidates[index];
+                  // 모의 유사도 점수 산출
+                  final score = 96 - (index * 7);
+
+                  return Card(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(
+                        color: score >= 90 ? AppColors.primaryLight : AppColors.border,
+                        width: score >= 90 ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  '매칭 일치율 $score%',
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              candidate.type == ItemType.found ? AppBadge.found() : AppBadge.lost(),
+                              const Spacer(),
+                              Text(
+                                candidate.category,
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  width: 72,
+                                  height: 72,
+                                  color: AppColors.primaryContainer,
+                                  child: candidate.imageUrl != null
+                                      ? Image.network(candidate.imageUrl!, fit: BoxFit.cover)
+                                      : const Icon(Icons.image, color: AppColors.primary),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      candidate.title,
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '발견장소: ${candidate.locationName}',
+                                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '보관자: ${candidate.userName}',
+                                      style: const TextStyle(fontSize: 12, color: AppColors.textHint),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () => context.push('/item/detail/${candidate.id}'),
+                                  child: const Text('상세 보기'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  onPressed: () => context.push('/claim/request/${candidate.id}'),
+                                  icon: const Icon(Icons.handshake_outlined, size: 18),
+                                  label: const Text('수령 신청'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 물품 목록 검색 결과 화면
+class SearchResultScreen extends ConsumerStatefulWidget {
+  const SearchResultScreen({super.key});
+
+  @override
+  ConsumerState<SearchResultScreen> createState() => _SearchResultScreenState();
+}
+
+class _SearchResultScreenState extends ConsumerState<SearchResultScreen> {
+  final _searchController = TextEditingController();
+  String _selectedCategory = '전체';
+  ItemType? _selectedType;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = ref.watch(itemsProvider);
+    final query = _searchController.text.trim().toLowerCase();
+
+    final filtered = items.where((item) {
+      final matchesQuery = query.isEmpty ||
+          item.title.toLowerCase().contains(query) ||
+          item.description.toLowerCase().contains(query) ||
+          (item.aiFeature?.tags.any((t) => t.toLowerCase().contains(query)) ?? false);
+
+      final matchesCategory = _selectedCategory == '전체' || item.category.contains(_selectedCategory);
+      final matchesType = _selectedType == null || item.type == _selectedType;
+
+      return matchesQuery && matchesCategory && matchesType;
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: TextField(
+          controller: _searchController,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '분실물/습득물 검색 (예: 에어팟, 지갑)',
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            prefixIcon: Icon(Icons.search),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        actions: [
+          if (_searchController.text.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.clear),
+              onPressed: () {
+                _searchController.clear();
+                setState(() {});
+              },
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // 필터 바
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: Colors.white,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('전체'),
+                    selected: _selectedType == null,
+                    onSelected: (_) => setState(() => _selectedType = null),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('습득물'),
+                    selected: _selectedType == ItemType.found,
+                    onSelected: (_) => setState(() => _selectedType = ItemType.found),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('분실물'),
+                    selected: _selectedType == ItemType.lost,
+                    onSelected: (_) => setState(() => _selectedType = ItemType.lost),
+                  ),
+                  const SizedBox(width: 16),
+                  DropdownButton<String>(
+                    value: _selectedCategory,
+                    underline: const SizedBox(),
+                    items: ['전체', '전자기기', '지갑/잡화', '가방']
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 13))))
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedCategory = val);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+
+          Expanded(
+            child: filtered.isEmpty
+                ? const Center(
+                    child: Text('검색 조건에 맞는 물품이 없습니다.', style: TextStyle(color: AppColors.textSecondary)),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final item = filtered[index];
+                      return Card(
+                        child: ListTile(
+                          onTap: () => context.push('/item/detail/${item.id}'),
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              width: 50,
+                              height: 50,
+                              color: AppColors.primaryContainer,
+                              child: item.imageUrl != null
+                                  ? Image.network(item.imageUrl!, fit: BoxFit.cover)
+                                  : const Icon(Icons.image, color: AppColors.primary),
+                            ),
+                          ),
+                          title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text('${item.locationName} • ${item.category}', style: const TextStyle(fontSize: 12)),
+                          trailing: item.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 물품 상세 화면
+class ItemDetailScreen extends ConsumerWidget {
+  final String itemId;
+
+  const ItemDetailScreen({super.key, required this.itemId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(itemsProvider);
+    final item = items.firstWhere(
+      (element) => element.id == itemId,
+      orElse: () => items.first,
+    );
+
+    final dateFormat = DateFormat('yyyy년 MM월 dd일 HH:mm');
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(item.type == ItemType.found ? '습득물 상세' : '분실물 상세'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('물품 공유 링크가 클립보드에 복사되었습니다.')),
+              );
+            },
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  text: 'AI 추천 매칭 보기',
+                  isOutlined: true,
+                  icon: Icons.auto_awesome,
+                  onPressed: () => context.push('/matching/${item.id}'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AppButton(
+                  text: item.type == ItemType.found ? '수령 요청하기' : '습득 제보하기',
+                  onPressed: () => context.push('/claim/request/${item.id}'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 물품 사진
+            Container(
+              width: double.infinity,
+              height: 260,
+              color: AppColors.primaryContainer,
+              child: item.imageUrl != null
+                  ? Image.network(
+                      item.imageUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, size: 48, color: AppColors.primary),
+                    )
+                  : const Icon(Icons.image, size: 64, color: AppColors.primary),
+            ),
+
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      item.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                      const SizedBox(width: 8),
+                      AppBadge.status(item.status.label),
+                      const Spacer(),
+                      Text(dateFormat.format(item.date), style: const TextStyle(fontSize: 12, color: AppColors.textHint)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    item.title,
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.place, size: 16, color: AppColors.primary),
+                      const SizedBox(width: 4),
+                      Text(item.locationName, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+                    ],
+                  ),
+
+                  const Divider(height: 32),
+
+                  // AI 추출 특징 세부 분석 카드
+                  if (item.aiFeature != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF7F5FF),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.4)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.auto_awesome, color: AppColors.primary, size: 18),
+                              SizedBox(width: 6),
+                              Text('AI 스마트 분석 스펙', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary)),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          _buildSpecRow('분류', item.aiFeature!.category),
+                          _buildSpecRow('주 색상', item.aiFeature!.primaryColor),
+                          if (item.aiFeature!.brand != null) _buildSpecRow('추정 브랜드', item.aiFeature!.brand!),
+                          if (item.aiFeature!.detectedText != null)
+                            _buildSpecRow('인식 텍스트', item.aiFeature!.detectedText!),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            children: item.aiFeature!.tags.map((t) => AppBadge.ai('#$t')).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+
+                  const Text(
+                    '상세 내용',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    item.description,
+                    style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF374151)),
+                  ),
+
+                  const Divider(height: 36),
+
+                  // 등록자 프로필 및 신뢰도
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: AppColors.primaryContainer,
+                        child: Text(item.userName[0], style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary)),
+                      ),
+                      const SizedBox(width: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(item.userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          const Text('신뢰 점수 98점 • 본인인증 완료', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 30),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSpecRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          SizedBox(width: 70, child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary))),
+          Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}

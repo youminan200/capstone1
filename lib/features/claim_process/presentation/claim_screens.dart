@@ -1,0 +1,378 @@
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:findy_app/core/theme/app_theme.dart';
+import 'package:findy_app/features/shared/domain/entities.dart';
+import 'package:findy_app/features/shared/presentation/providers.dart';
+import 'package:findy_app/shared/widgets/common_widgets.dart';
+
+/// 수령 요청서 작성 화면 (소유권 입증)
+class ClaimRequestScreen extends ConsumerStatefulWidget {
+  final String itemId;
+
+  const ClaimRequestScreen({super.key, required this.itemId});
+
+  @override
+  ConsumerState<ClaimRequestScreen> createState() => _ClaimRequestScreenState();
+}
+
+class _ClaimRequestScreenState extends ConsumerState<ClaimRequestScreen> {
+  final _reasonController = TextEditingController();
+  final _secretAnswerController = TextEditingController();
+  bool _isLoading = false;
+
+  void _submitClaim() {
+    if (_reasonController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('소유자임을 증명할 수 있는 정황이나 사유를 입력해 주세요.')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    final items = ref.read(itemsProvider);
+    final targetItem = items.firstWhere(
+      (element) => element.id == widget.itemId,
+      orElse: () => items.first,
+    );
+    final currentUser = ref.read(currentUserProvider);
+
+    // 6자리 고유 수령 인증 코드 생성
+    final randomCode = (100000 + Random().nextInt(900000)).toString();
+
+    final newClaim = ClaimEntity(
+      id: 'claim-${DateTime.now().millisecondsSinceEpoch}',
+      itemId: targetItem.id,
+      itemTitle: targetItem.title,
+      requesterId: currentUser.id,
+      requesterName: currentUser.name,
+      keeperId: targetItem.userId,
+      reason: _reasonController.text,
+      secretFeatureAnswer: _secretAnswerController.text,
+      status: ClaimStatus.pending,
+      requestedAt: DateTime.now(),
+      returnCode: randomCode,
+    );
+
+    ref.read(claimsProvider.notifier).addClaim(newClaim);
+
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Text('수령 요청 완료'),
+            content: Text(
+              '습득자(${targetItem.userName}님)에게 수령 확인 요청을 전송했습니다.\n상대방이 승인하면 발급된 보안코드($randomCode)를 제시하여 물품을 인도받으실 수 있습니다.',
+            ),
+            actions: [
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  context.go('/claims/status');
+                },
+                child: const Text('수령 현황 확인하기'),
+              ),
+            ],
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = ref.watch(itemsProvider);
+    final item = items.firstWhere((i) => i.id == widget.itemId, orElse: () => items.first);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('수령 신청 및 소유권 확인'),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.inventory_2_outlined, color: AppColors.primary, size: 28),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('대상 습득물', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                        Text(item.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              '🔒 안전한 물품 반환을 위한 소유권 검증',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '허위 수령 방지를 위해 오직 실제 소유자만 알 수 있는 특징을 보관자에게 제출합니다.',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 20),
+            AppTextField(
+              controller: _reasonController,
+              labelText: '분실 일시 및 상세 분실 정황 (필수)',
+              hintText: '예: 10월 1일 오후 2시경 강남역 출구 근처에서 잃어버렸습니다.',
+              maxLines: 3,
+            ),
+            const SizedBox(height: 16),
+            AppTextField(
+              controller: _secretAnswerController,
+              labelText: '나만 아는 비밀 특징 (선택/권장)',
+              hintText: '예: 케이스 안쪽에 빨간색 작은 스티커가 붙어있음, 잠금화면 사진 등',
+              maxLines: 3,
+            ),
+            const SizedBox(height: 32),
+            AppButton(
+              text: '수령 요청서 보내기',
+              isLoading: _isLoading,
+              onPressed: _submitClaim,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 내 수령 요청 현황 & 들어온 수령 요청 관리 (탭 화면)
+class ClaimManagementScreen extends ConsumerWidget {
+  const ClaimManagementScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final claims = ref.watch(claimsProvider);
+    final currentUser = ref.watch(currentUserProvider);
+
+    final sentClaims = claims.where((c) => c.requesterId == currentUser.id).toList();
+    final receivedClaims = claims.where((c) => c.keeperId == currentUser.id).toList();
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('수령 관리'),
+          bottom: const TabBar(
+            indicatorColor: AppColors.primary,
+            labelColor: AppColors.primary,
+            unselectedLabelColor: AppColors.textSecondary,
+            tabs: [
+              Tab(text: '내 수령 요청 현황'),
+              Tab(text: '나에게 온 요청'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _buildClaimList(context, ref, sentClaims, isSent: true),
+            _buildClaimList(context, ref, receivedClaims, isSent: false),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClaimList(BuildContext context, WidgetRef ref, List<ClaimEntity> list, {required bool isSent}) {
+    if (list.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(isSent ? Icons.outbox : Icons.move_to_inbox, size: 56, color: AppColors.textHint),
+            const SizedBox(height: 12),
+            Text(
+              isSent ? '보낸 수령 요청이 없습니다.' : '받은 수령 확인 요청이 없습니다.',
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 15),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: list.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final claim = list[index];
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      claim.itemTitle,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                    AppBadge.status(claim.status.label),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text('신청 내용: ${claim.reason}', style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                if (claim.secretFeatureAnswer != null && claim.secretFeatureAnswer!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('비밀 특징: ${claim.secretFeatureAnswer}', style: const TextStyle(fontSize: 12, color: AppColors.primary)),
+                ],
+                const Divider(height: 20),
+                if (isSent) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('반환 확인 코드: ${claim.returnCode ?? "확인대기"}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      if (claim.status == ClaimStatus.approved)
+                        ElevatedButton(
+                          onPressed: () => context.push('/claim/verify/${claim.id}'),
+                          child: const Text('반환 완료 처리'),
+                        ),
+                    ],
+                  ),
+                ] else ...[
+                  Row(
+                    children: [
+                      Text('요청자: ${claim.requesterName}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                      const Spacer(),
+                      if (claim.status == ClaimStatus.pending) ...[
+                        OutlinedButton(
+                          onPressed: () {
+                            ref.read(claimsProvider.notifier).updateClaimStatus(claim.id, ClaimStatus.rejected);
+                          },
+                          child: const Text('반려'),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: () {
+                            ref.read(claimsProvider.notifier).updateClaimStatus(claim.id, ClaimStatus.approved);
+                          },
+                          child: const Text('승인하기'),
+                        ),
+                      ] else ...[
+                        ElevatedButton(
+                          onPressed: () => context.push('/claim/verify/${claim.id}'),
+                          child: const Text('코드 검증/완료'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 반환 완료 확인 및 보안코드 검증 화면
+class ReturnVerifyScreen extends ConsumerStatefulWidget {
+  final String claimId;
+
+  const ReturnVerifyScreen({super.key, required this.claimId});
+
+  @override
+  ConsumerState<ReturnVerifyScreen> createState() => _ReturnVerifyScreenState();
+}
+
+class _ReturnVerifyScreenState extends ConsumerState<ReturnVerifyScreen> {
+  final _codeController = TextEditingController();
+  bool _isSuccess = false;
+
+  void _verifyCode(ClaimEntity claim) {
+    if (_codeController.text.trim() == claim.returnCode) {
+      setState(() => _isSuccess = true);
+      ref.read(claimsProvider.notifier).updateClaimStatus(claim.id, ClaimStatus.completed);
+      ref.read(itemsProvider.notifier).updateItemStatus(claim.itemId, ItemStatus.returned);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('인증 번호가 일치하지 않습니다. 다시 확인해 주세요.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final claims = ref.watch(claimsProvider);
+    final claim = claims.firstWhere((c) => c.id == widget.claimId, orElse: () => claims.first);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('물품 반환 완료 인증'),
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: _isSuccess
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.celebration, size: 72, color: AppColors.primary),
+                    const SizedBox(height: 16),
+                    const Text('물품 반환이 성공적으로 완료되었습니다!', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    const Text('소중한 물건이 주인을 찾았습니다. 감사의 매너 점수 +5점이 부여되었습니다.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)),
+                    const SizedBox(height: 28),
+                    AppButton(
+                      text: '홈으로 돌아가기',
+                      onPressed: () => context.go('/main'),
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.verified_user_outlined, size: 64, color: AppColors.primary),
+                    const SizedBox(height: 16),
+                    Text(claim.itemTitle, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '수령자에게 부여된 6자리 반환 인증 코드를 확인 후 입력해 주세요.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                    ),
+                    const SizedBox(height: 24),
+                    AppTextField(
+                      controller: _codeController,
+                      labelText: '인증 번호 6자리',
+                      hintText: '예: ${claim.returnCode ?? "000000"}',
+                      keyboardType: TextInputType.number,
+                    ),
+                    const SizedBox(height: 24),
+                    AppButton(
+                      text: '인증 및 반환 완료',
+                      onPressed: () => _verifyCode(claim),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
