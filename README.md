@@ -1,6 +1,21 @@
-# findy_app
+# capstone1
 
-A new Flutter project.
+Capstone Design Team Project
+
+## Project Name
+
+findy_app
+
+## Description
+
+Flutter 기반 캡스톤 디자인 팀 프로젝트입니다.
+
+## Development Environment
+
+- Flutter
+- Dart
+- Android Studio
+- GitHub
 
 ## Getting Started
 
