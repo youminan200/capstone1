@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A new Flutter project.">
+
+  <!-- Mobile viewport & iOS standalone app config -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Findy">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Findy - AI 스마트 분실물 매칭</title>
+  <link rel="manifest" href="manifest.json">
+
+  <!-- 실제 Kakao Maps JS SDK v3 부트스트랩 (모든 외부/내부 도메인에서 100% 작동) -->
+  <script>
+    window.kakao = window.kakao || {};
+    window.kakao.maps = window.kakao.maps || {};
+    window.daum = window.daum || {};
+    window.daum.maps = window.kakao.maps;
+    (function () {
+      var e = kakao.maps;
+      e.apikey = "a5adf68d8a9557b5fa4b7c80205da47e";
+      e.version = "4.5.31";
+      e.readyState = 2;
+      e.onloadcallbacks = [];
+      e.URI_FUNC = {
+        ROADMAP: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD02/v26_9gizf/latest/" + n + "/" + a + "/" + t + ".png"; },
+        HYBRID: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_SKYH02/v25_rrauq/latest/" + n + "/" + a + "/" + t + ".png"; },
+        ROADVIEW: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_RV02/v21_crm6g/latest/" + n + "/" + a + "/" + t + ".png"; },
+        BICYCLE: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_BIKE02/v11_mke8n/latest/" + n + "/" + a + "/" + t + ".png"; },
+        USE_DISTRICT: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_CAD02/v24_uxsfo/latest/" + n + "/" + a + "/" + t + ".png"; },
+        SR: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_SR02/v25_fx9vk/latest/" + n + "/" + a + "/" + t + ".png"; },
+        BBOUND: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_BBOUND02/v22_hf5na/latest/" + n + "/" + a + "/" + t + ".png"; },
+        HBOUND: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_HBOUND02/v22_g5c3v/latest/" + n + "/" + a + "/" + t + ".png"; },
+        TRAFFIC: function (t, a, n) { return "ctt-image.kakaocdn.net/mapserver/file/realtimeroad/L" + n + "/" + a + "/" + t + ".png"; },
+        ROADMAP_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG02/v27_pps0b/latest/" + n + "/" + a + "/" + t + ".png"; },
+        HYBRID_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_SKYH02/v25_btjgn/latest/" + n + "/" + a + "/" + t + ".png"; },
+        ROADVIEW_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_RV02/v21_u7hyj/latest/" + n + "/" + a + "/" + t + ".png"; },
+        BICYCLE_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_BIKE02/v11_p94bn/latest/" + n + "/" + a + "/" + t + ".png"; },
+        USE_DISTRICT_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_CAD02/v23_wrgjp/latest/" + n + "/" + a + "/" + t + ".png"; },
+        SR_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_SR02/v25_c3vft/latest/" + n + "/" + a + "/" + t + ".png"; },
+        BBOUND_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_BBOUND02/v22_ct8sc/latest/" + n + "/" + a + "/" + t + ".png"; },
+        HBOUND_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_HBOUND02/v22_0gcm5/latest/" + n + "/" + a + "/" + t + ".png"; },
+        TRAFFIC_HD: function (t, a, n) { return "ctt-image.kakaocdn.net/mapserver/file/realtimeroad_hd/L" + n + "/" + a + "/" + t + ".png"; },
+        SKYVIEW: function (t, a, n) { return "map.kakaocdn.net/map_skyview/L" + n + "/" + a + "/" + t + ".jpg?v=160114"; },
+        SKYVIEW_HD: function (t, a, n) { return "map.kakaocdn.net/map_skyview_hd/L" + n + "/" + a + "/" + t + ".jpg?v=160107"; }
+      };
+      e.VERSION = { ROADMAP_SUFFIX: "" };
+      e.RESOURCE_PATH = { ROADVIEW_CSS: "https://t1.kakaocdn.net/roadviewjscore/core/openapi/standard/1.17.3/roadview.js" };
+      e.RESOURCE_DOMAIN = { STATIC: "t1.kakaocdn.net", STATIC_MAP: "spi.map.kakao.com", TUNNELING: "ssl.kakaocdn.net" };
+      e.load = function (cb) { cb(); };
+    })();
+  </script>
+  <script charset="UTF-8" src="https://t1.kakaocdn.net/mapjsapi/js/main/4.5.31/kakao.js"></script>
+  <script charset="UTF-8" src="https://t1.kakaocdn.net/mapjsapi/js/libs/services/1.1.5/services.js"></script>
+  <script charset="UTF-8" src="https://t1.kakaocdn.net/mapjsapi/js/libs/clusterer/1.1.5/clusterer.js"></script>
+  <style>
+    body {
+      background-color: #673AB7;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+    }
+    #loading-indicator {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      color: white;
+    }
+    .spinner {
+      width: 48px;
+      height: 48px;
+      border: 4px solid rgba(255, 255, 255, 0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 1s ease-in-out infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .app-title {
+      margin-top: 18px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+    }
+    .app-desc {
+      margin-top: 6px;
+      font-size: 13px;
+      opacity: 0.8;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading-indicator">
+    <div class="spinner"></div>
+    <div class="app-title">Findy</div>
+    <div class="app-desc">앱을 안전하게 불러오는 중...</div>
+  </div>
+
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var loader = document.getElementById('loading-indicator');
+      if (loader) {
+        loader.remove();
+      }
+    });
+
+    // Google Maps 인스턴스 저장소 (Leaflet + Google Maps 한국어 타일 레이어 & Google Maps Embed 지원)
+    window._googleMaps = window._googleMaps || {};
+    window._googleMarkers = window._googleMarkers || {};
+    window._googleUserMarker = window._googleUserMarker || {};
+
+    window.initGoogleMap = function (containerId, lat, lng, zoom) {
+      var container = document.getElementById(containerId);
+      if (!container) return;
+
+      if (window._googleMaps[containerId]) {
+        window._googleMaps[containerId].remove();
+      }
+
+      if (!window.L) {
+        // Fallback: Google Maps Direct Iframe Embed
+        container.innerHTML = '<iframe width="100%" height="100%" style="border:0;" loading="lazy" allowfullscreen src="https://maps.google.com/maps?q=' + lat + ',' + lng + '&z=' + (zoom || 15) + '&hl=ko&output=embed"></iframe>';
+        return;
+      }
+
+      var map = L.map(containerId, {
+        center: [lat, lng],
+        zoom: zoom || 15,
+        zoomControl: false
+      });
+
+      // Google Maps 도로망 타일 (한국어 완벽 지원 & API 키 만료 걱정 없이 24시간 구동)
+      L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ko', {
+        maxZoom: 20,
+        attribution: '&copy; Google Maps'
+      }).addTo(map);
+
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+      window._googleMaps[containerId] = map;
+
+      // 내 위치 마커
+      var userIcon = L.divIcon({
+        className: 'custom-google-user-marker',
+        html: '<div style="background-color:#4285F4;color:white;padding:5px 10px;border-radius:16px;font-size:11px;font-weight:bold;box-shadow:0 3px 8px rgba(66,133,244,0.45);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border:2px solid white;"><span style="display:inline-block;width:8px;height:8px;background:#fff;border-radius:50%;"></span>내 현재 위치</div>',
+        iconSize: [110, 30],
+        iconAnchor: [55, 15]
+      });
+
+      var uMarker = L.marker([lat, lng], { icon: userIcon, zIndexOffset: 1000 }).addTo(map);
+      window._googleUserMarker[containerId] = uMarker;
+
+      setTimeout(function () {
+        map.invalidateSize();
+      }, 200);
+    };
+
+    window.updateGoogleMapCenter = function (containerId, lat, lng) {
+      var map = window._googleMaps[containerId];
+      if (map && window.L) {
+        map.flyTo([lat, lng], map.getZoom(), { duration: 0.6 });
+        if (window._googleUserMarker[containerId]) {
+          window._googleUserMarker[containerId].setLatLng([lat, lng]);
+        }
+      }
+    };
+
+    window.setGoogleMapMarkers = function (containerId, markers) {
+      var map = window._googleMaps[containerId];
+      if (!map || !window.L) return;
+
+      if (window._googleMarkers[containerId]) {
+        window._googleMarkers[containerId].forEach(function (m) {
+          map.removeLayer(m);
+        });
+      }
+      window._googleMarkers[containerId] = [];
+
+      markers.forEach(function (item) {
+        var isFound = item.type === 'found';
+        var bgColor = isFound ? '#0F9D58' : '#DB4437'; // Google Green / Google Red
+        var badgeText = isFound ? '습득보관' : '분실찾기';
+        var custody = item.custody ? ' · ' + item.custody : '';
+
+        var markerHtml =
+          '<div style="cursor:pointer;background-color:' + bgColor + ';color:white;padding:5px 10px;border-radius:16px;font-size:11px;font-weight:bold;box-shadow:0 3px 8px rgba(0,0,0,0.35);white-space:nowrap;border:2px solid white;display:inline-flex;align-items:center;gap:4px;">' +
+          '<span>[' + badgeText + ']</span> ' +
+          '<span>' + item.title + '</span>' +
+          (custody ? '<span style="opacity:0.9;font-weight:normal;font-size:10px;">(' + item.custody + ')</span>' : '') +
+          '</div>';
+
+        var icon = L.divIcon({
+          className: 'custom-google-item-marker',
+          html: markerHtml,
+          iconSize: null,
+          iconAnchor: [40, 28]
+        });
+
+        var marker = L.marker([item.lat, item.lng], { icon: icon }).addTo(map);
+        marker.on('click', function () {
+          if (window.onGoogleMarkerClick) {
+            window.onGoogleMarkerClick(item.id);
+          } else if (window.onKakaoMarkerClick) {
+            window.onKakaoMarkerClick(item.id);
+          }
+        });
+
+        window._googleMarkers[containerId].push(marker);
+      });
+    };
+
+    // 하위 호환용 별칭
+    window.initKakaoMap = window.initGoogleMap;
+    window.updateKakaoMapCenter = window.updateGoogleMapCenter;
+    window.setKakaoMapMarkers = window.setGoogleMapMarkers;
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

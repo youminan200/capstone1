@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Kakao Map Embed</title>
+  <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=a5adf68d8a9557b5fa4b7c80205da47e&libraries=services,clusterer"></script>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #E5E9F0; }
+    #map { width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    var map;
+    var markers = [];
+
+    function getParam(name, def) {
+      var urlParams = new URLSearchParams(window.location.search);
+      return urlParams.get(name) || def;
+    }
+
+    function initMap() {
+      if (!window.kakao || !window.kakao.maps) {
+        setTimeout(initMap, 200);
+        return;
+      }
+      kakao.maps.load(function () {
+        var lat = parseFloat(getParam('lat', 36.3504));
+        var lng = parseFloat(getParam('lng', 127.3845));
+        var container = document.getElementById('map');
+        var center = new kakao.maps.LatLng(lat, lng);
+        var options = {
+          center: center,
+          level: 4
+        };
+        map = new kakao.maps.Map(container, options);
+
+        var zoomControl = new kakao.maps.ZoomControl();
+        map.addControl(zoomControl, kakao.maps.ControlPosition.RIGHT);
+
+        // 내 위치 마커
+        var userMarkerContent = '<div style="background-color:#2979FF;color:white;padding:4px 8px;border-radius:12px;font-size:11px;font-weight:bold;box-shadow:0 2px 6px rgba(0,0,0,0.3);display:flex;align-items:center;gap:4px;"><span style="display:inline-block;width:8px;height:8px;background:#fff;border-radius:50%;"></span>내 위치</div>';
+        var userOverlay = new kakao.maps.CustomOverlay({
+          position: center,
+          content: userMarkerContent,
+          yAnchor: 1
+        });
+        userOverlay.setMap(map);
+
+        // 샘플/기본 대전 물품 마커들
+        var defaultItems = [
+          { id: '1', title: '에어팟 프로 2세대', lat: 36.3521, lng: 127.3782, type: 'lost' },
+          { id: '2', title: '프라다 블랙 카드지갑', lat: 36.3622, lng: 127.3561, type: 'found' },
+          { id: '3', title: '아이패드 에어 5세대', lat: 36.3504, lng: 127.3845, type: 'lost' }
+        ];
+        renderMarkers(defaultItems);
+      });
+    }
+
+    function renderMarkers(items) {
+      if (!map) return;
+      markers.forEach(function(m) { m.setMap(null); });
+      markers = [];
+
+      items.forEach(function(item) {
+        var pos = new kakao.maps.LatLng(item.lat, item.lng);
+        var isFound = item.type === 'found';
+        var bgColor = isFound ? '#43A047' : '#E53935';
+        var badgeText = isFound ? '습득' : '분실';
+
+        var content = document.createElement('div');
+        content.style.cursor = 'pointer';
+        content.style.backgroundColor = bgColor;
+        content.style.color = 'white';
+        content.style.padding = '4px 8px';
+        content.style.borderRadius = '14px';
+        content.style.fontSize = '11px';
+        content.style.fontWeight = 'bold';
+        content.style.boxShadow = '0 2px 6px rgba(0,0,0,0.35)';
+        content.style.whiteSpace = 'nowrap';
+        content.innerHTML = '[' + badgeText + '] ' + item.title;
+
+        content.onclick = function() {
+          if (window.FindyApp) {
+            window.FindyApp.postMessage(JSON.stringify({ type: 'markerTap', id: item.id }));
+          }
+        };
+
+        var overlay = new kakao.maps.CustomOverlay({
+          position: pos,
+          content: content,
+          yAnchor: 1.2
+        });
+        overlay.setMap(map);
+        markers.push(overlay);
+      });
+    }
+
+    window.updateMapData = function(lat, lng, itemsJson) {
+      if (!map) return;
+      var moveLatLon = new kakao.maps.LatLng(lat, lng);
+      map.panTo(moveLatLon);
+      if (itemsJson) {
+        try {
+          var items = JSON.parse(itemsJson);
+          renderMarkers(items);
+        } catch(e) {}
+      }
+    };
+
+    window.onload = initMap;
+  </script>
+</body>
+</html>

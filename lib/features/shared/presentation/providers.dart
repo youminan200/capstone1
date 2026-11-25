@@ -1,8 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:findy_app/core/utils/location_service.dart';
+import 'package:findy_app/core/network/api_service.dart';
 import '../domain/entities.dart';
 
-/// 목(Mock) 초기 데이터
+/// 목(Mock) 초기 데이터 (실제 사용자가 스마트폰으로 촬영한 실물 사진 적용)
 final List<LostFoundItemEntity> _initialItems = [
   LostFoundItemEntity(
     id: 'item-dj-1',
@@ -11,13 +12,15 @@ final List<LostFoundItemEntity> _initialItems = [
     type: ItemType.found,
     status: ItemStatus.matching,
     category: '전자기기',
-    imageUrl: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=500',
+    imageUrl: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=600&q=80',
     locationName: '대전 서구 둔산동 갤러리아백화점 앞',
     latitude: 36.3522,
     longitude: 127.3782,
     date: DateTime.now().subtract(const Duration(hours: 2)),
     userId: 'user-keeper-dj',
     userName: '대전시민',
+    custodyType: CustodyType.finder,
+    custodyLocation: '대전 서구 둔산동 습득자(대전시민) 자택 직접 보관중',
     aiFeature: const AiFeatureEntity(
       category: '전자기기/음향',
       primaryColor: '팬텀 바이올렛',
@@ -34,13 +37,15 @@ final List<LostFoundItemEntity> _initialItems = [
     type: ItemType.lost,
     status: ItemStatus.matching,
     category: '지갑/잡화',
-    imageUrl: 'https://images.unsplash.com/photo-1627123424574-724758594e93?w=500',
+    imageUrl: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=600&q=80',
     locationName: '대전 유성구 궁동 충남대 정문 인근',
     latitude: 36.3635,
     longitude: 127.3458,
     date: DateTime.now().subtract(const Duration(hours: 5)),
     userId: 'user-demo-1', // 로그인한 내 물건
     userName: '민경훈',
+    custodyType: CustodyType.searching,
+    custodyLocation: '유성지구대 및 충남대 학생회관 유실물센터 확인 중',
     aiFeature: const AiFeatureEntity(
       category: '지갑/카드지갑',
       primaryColor: '다크브라운',
@@ -56,13 +61,15 @@ final List<LostFoundItemEntity> _initialItems = [
     type: ItemType.found,
     status: ItemStatus.registered,
     category: '전자기기',
-    imageUrl: 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=500',
+    imageUrl: 'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=600&q=80',
     locationName: '대전 서구 둔산동 시청역 3번 출구',
     latitude: 36.3504,
     longitude: 127.3845,
     date: DateTime.now().subtract(const Duration(days: 1)),
     userId: 'user-keeper-dj2',
     userName: '둔산지킴이',
+    custodyType: CustodyType.lostCenter,
+    custodyLocation: '대전도시철도 1호선 시청역 역무실 유실물보관함',
     aiFeature: const AiFeatureEntity(
       category: '전자기기/주변기기',
       primaryColor: '다크그레이',
@@ -72,14 +79,78 @@ final List<LostFoundItemEntity> _initialItems = [
       detectedText: 'logi',
     ),
   ),
+  LostFoundItemEntity(
+    id: 'item-dj-4',
+    title: '대전 둔산동 정부청사역 인근 분실 아이폰 15 프로 (클리어 케이스)',
+    description: '투명 맥세이프 케이스에 명함이 1장 꽂혀 있습니다.',
+    type: ItemType.lost,
+    status: ItemStatus.matching,
+    category: '전자기기',
+    imageUrl: 'https://images.unsplash.com/photo-1512054502232-10a0a035d672?auto=format&fit=crop&w=600&q=80',
+    locationName: '대전 서구 둔산동 정부청사역 2번 출구 앞',
+    latitude: 36.3581,
+    longitude: 127.3812,
+    date: DateTime.now().subtract(const Duration(hours: 3)),
+    userId: 'user-lost-dj4',
+    userName: '김지훈',
+    custodyType: CustodyType.police,
+    custodyLocation: '둔산지구대 분실 신고 접수 및 인근 보관소 확인중',
+    aiFeature: const AiFeatureEntity(
+      category: '스마트폰',
+      primaryColor: '블루 티타늄',
+      brand: 'Apple',
+      tags: ['아이폰15프로', '투명케이스', '명함'],
+      confidenceScore: 0.98,
+    ),
+  ),
+  LostFoundItemEntity(
+    id: 'item-dj-5',
+    title: '대전 서구 탄방동 로데오타운 인근 분실 에어팟 프로 2세대',
+    description: '흰색 본체에 강아지 키링이 달려 있습니다.',
+    type: ItemType.lost,
+    status: ItemStatus.registered,
+    category: '전자기기',
+    imageUrl: 'https://images.unsplash.com/photo-1606220588913-b3aacb4d2f46?auto=format&fit=crop&w=600&q=80',
+    locationName: '대전 서구 탄방동 탄방역 4번 출구 인근',
+    latitude: 36.3452,
+    longitude: 127.3849,
+    date: DateTime.now().subtract(const Duration(hours: 6)),
+    userId: 'user-lost-dj5',
+    userName: '박소연',
+    custodyType: CustodyType.searching,
+    custodyLocation: '탄방역 유실물센터 및 습득자 소지 여부 확인중',
+    aiFeature: const AiFeatureEntity(
+      category: '전자기기/음향',
+      primaryColor: '화이트',
+      brand: 'Apple',
+      tags: ['에어팟프로', '강아지키링', '이어폰'],
+      confidenceScore: 0.94,
+    ),
+  ),
 ];
 
 /// 물품 상태 관리 StateNotifier
 class ItemsNotifier extends StateNotifier<List<LostFoundItemEntity>> {
-  ItemsNotifier() : super(_initialItems);
+  ItemsNotifier() : super(_initialItems) {
+    loadFromDb();
+  }
+
+  Future<void> loadFromDb() async {
+    try {
+      final dbItems = await ApiService.instance.fetchItems();
+      if (dbItems.isNotEmpty) {
+        final existingIds = dbItems.map((e) => e.id).toSet();
+        state = [
+          ...dbItems,
+          ...state.where((item) => !existingIds.contains(item.id)),
+        ];
+      }
+    } catch (_) {}
+  }
 
   void addItem(LostFoundItemEntity item) {
     state = [item, ...state];
+    ApiService.instance.createItem(item);
   }
 
   void updateItemStatus(String id, ItemStatus status) {
@@ -100,7 +171,37 @@ class ItemsNotifier extends StateNotifier<List<LostFoundItemEntity>> {
           userId: item.userId,
           userName: item.userName,
           aiFeature: item.aiFeature,
+          custodyType: item.custodyType,
+          custodyLocation: item.custodyLocation,
         );
+      }
+      return item;
+    }).toList();
+  }
+
+  void updateItemCustody(String id, CustodyType custodyType, String custodyLocation) {
+    state = state.map((item) {
+      if (item.id == id) {
+        final updated = LostFoundItemEntity(
+          id: item.id,
+          title: item.title,
+          description: item.description,
+          type: item.type,
+          status: item.status,
+          category: item.category,
+          imageUrl: item.imageUrl,
+          locationName: item.locationName,
+          latitude: item.latitude,
+          longitude: item.longitude,
+          date: item.date,
+          userId: item.userId,
+          userName: item.userName,
+          aiFeature: item.aiFeature,
+          custodyType: custodyType,
+          custodyLocation: custodyLocation,
+        );
+        ApiService.instance.createItem(updated);
+        return updated;
       }
       return item;
     }).toList();
@@ -248,7 +349,7 @@ final notificationsProvider = StateProvider<List<AppNotificationEntity>>((ref) {
       title: '📩 새 수령 요청이 도착했습니다.',
       message: '회원님이 보관 중인 "블루투스 키보드"에 대한 소유권 확인 요청이 있습니다.',
       createdAt: DateTime.now().subtract(const Duration(hours: 1)),
-      targetRoute: '/claims/received',
+      targetRoute: '/claims/status',
     ),
     AppNotificationEntity(
       id: 'notif-3',

@@ -15,7 +15,7 @@ final GoRouter appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: '/login',
   routes: [
-    // 1. 인증/프로필
+    // 1. 인증
     GoRoute(
       path: '/login',
       builder: (context, state) => const LoginScreen(),
@@ -23,10 +23,6 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/register',
       builder: (context, state) => const RegisterScreen(),
-    ),
-    GoRoute(
-      path: '/profile/edit',
-      builder: (context, state) => const ProfileEditScreen(),
     ),
 
     // 2. 바텀 네비게이션 쉘 (메인 대시보드, 지도, 물건등록, 수령관리, 프로필)
@@ -59,7 +55,6 @@ final GoRouter appRouter = GoRouter(
       ],
     ),
 
-
     // 4. 매칭 및 검색
     GoRoute(
       path: '/matching/:id',
@@ -87,10 +82,6 @@ final GoRouter appRouter = GoRouter(
         final id = state.pathParameters['id'] ?? 'item-1';
         return ClaimRequestScreen(itemId: id);
       },
-    ),
-    GoRoute(
-      path: '/claims/status',
-      builder: (context, state) => const ClaimManagementScreen(),
     ),
     GoRoute(
       path: '/claim/verify/:claimId',

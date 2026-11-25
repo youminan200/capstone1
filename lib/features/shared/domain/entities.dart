@@ -93,6 +93,19 @@ class AiFeatureEntity {
   }
 }
 
+/// 물품 보관 방식 / 현재 소재지 구분
+enum CustodyType {
+  finder('습득자 직접 보관', '습득한 사람이 직접 소지·보관 중'),
+  police('경찰서/지구대 인계', '가까운 경찰서 또는 지구대·파출소 보관'),
+  lostCenter('분실물 보관센터', '지하철·백화점·학교 등 유실물 센터 보관'),
+  store('발견 매장/시설 데스크', '습득한 카페·식당·매장 카운터 보관'),
+  searching('분실 위치 파악/추적중', '잃어버린 위치 주변 또는 습득 제보 대기중');
+
+  final String label;
+  final String description;
+  const CustodyType(this.label, this.description);
+}
+
 /// 분실물/습득물 도메인 엔티티
 class LostFoundItemEntity {
   final String id;
@@ -109,6 +122,8 @@ class LostFoundItemEntity {
   final String userId;
   final String userName;
   final AiFeatureEntity? aiFeature;
+  final CustodyType custodyType;
+  final String custodyLocation;
 
   const LostFoundItemEntity({
     required this.id,
@@ -125,7 +140,19 @@ class LostFoundItemEntity {
     required this.userId,
     required this.userName,
     this.aiFeature,
+    this.custodyType = CustodyType.finder,
+    this.custodyLocation = '',
   });
+
+  String get displayCustodyInfo {
+    if (custodyLocation.trim().isNotEmpty) {
+      return '${custodyType.label} (${custodyLocation.trim()})';
+    }
+    if (type == ItemType.lost && custodyType == CustodyType.searching) {
+      return '$locationName 인근 유실물센터/습득자 확인중';
+    }
+    return '${custodyType.label} ($locationName 인근)';
+  }
 }
 
 /// 수령 요청 상태

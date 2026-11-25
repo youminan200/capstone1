@@ -1,4 +1,98 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+
+/// Base64 데이터 URI, 일반 네트워크 URL, 깨진 로컬 경로 등을 모두 자연스럽게 렌더링하는 실물 이미지 위젯
+class AppItemImage extends StatelessWidget {
+  final String? imageUrl;
+  final String? category;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+
+  const AppItemImage({
+    super.key,
+    required this.imageUrl,
+    this.category,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+  });
+
+  IconData _categoryIcon() {
+    final cat = category ?? '';
+    if (cat.contains('지갑') || cat.contains('카드')) return Icons.account_balance_wallet_outlined;
+    if (cat.contains('가방')) return Icons.backpack_outlined;
+    if (cat.contains('의류')) return Icons.checkroom_outlined;
+    if (cat.contains('귀금속') || cat.contains('액세서리')) return Icons.watch_outlined;
+    if (cat.contains('전자') || cat.contains('스마트폰') || cat.contains('음향')) return Icons.devices_other_outlined;
+    return Icons.inventory_2_outlined;
+  }
+
+  Widget _buildPlaceholder() {
+    return Container(
+      width: width,
+      height: height,
+      color: const Color(0xFFF3F4F6),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(_categoryIcon(), color: const Color(0xFF6B7280), size: (height != null && height! < 90) ? 26 : 42),
+          if (height == null || height! >= 90) ...[
+            const SizedBox(height: 6),
+            Text(
+              category ?? '실물 사진 미첨부',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280), fontWeight: FontWeight.w500),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = imageUrl?.trim() ?? '';
+    if (url.isEmpty || url.startsWith('file:///') || url.startsWith('content://')) {
+      return _buildPlaceholder();
+    }
+
+    if (url.startsWith('assets/')) {
+      return Image.asset(
+        url,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, _, _) => _buildPlaceholder(),
+      );
+    }
+
+    if (url.startsWith('data:image')) {
+      try {
+        final commaIdx = url.indexOf(',');
+        if (commaIdx != -1) {
+          final bytes = base64Decode(url.substring(commaIdx + 1));
+          return Image.memory(
+            bytes,
+            width: width,
+            height: height,
+            fit: fit,
+            errorBuilder: (_, _, _) => _buildPlaceholder(),
+          );
+        }
+      } catch (_) {
+        return _buildPlaceholder();
+      }
+    }
+
+    return Image.network(
+      url,
+      width: width,
+      height: height,
+      fit: fit,
+      errorBuilder: (_, _, _) => _buildPlaceholder(),
+    );
+  }
+}
 
 /// 앱 전역에서 공통으로 쓰이는 프라이머리/세컨더리 버튼
 class AppButton extends StatelessWidget {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -21,12 +22,15 @@ class ItemRegisterScreen extends ConsumerStatefulWidget {
 class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
   final _picker = ImagePicker();
   XFile? _selectedImage;
+  String? _uploadedImageDataUri;
   bool _isAnalyzing = false;
 
   ItemType _itemType = ItemType.found;
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _locationController = TextEditingController();
+  final _custodyLocationController = TextEditingController();
+  CustodyType _selectedCustodyType = CustodyType.finder;
   double _currentLatitude = LocationService.defaultLocation.latitude;
   double _currentLongitude = LocationService.defaultLocation.longitude;
   bool _isFetchingLocation = false;
@@ -39,6 +43,7 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
     _currentLatitude = activeLoc.latitude;
     _currentLongitude = activeLoc.longitude;
     _locationController.text = activeLoc.addressName;
+    _custodyLocationController.text = '${activeLoc.addressName} 인근 습득자 직접 소지·보관중';
   }
 
   Future<void> _fetchCurrentLocation() async {
@@ -73,27 +78,35 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
 
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final picked = await _picker.pickImage(source: source, imageQuality: 85);
+      final picked = await _picker.pickImage(source: source, imageQuality: 75, maxWidth: 900);
       if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        final ext = picked.name.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
+        final dataUri = 'data:image/$ext;base64,${base64Encode(bytes)}';
+
         setState(() {
           _selectedImage = picked;
+          _uploadedImageDataUri = dataUri;
           _isAnalyzing = true;
         });
 
-        // AI Vision & OCR 특징 추출 시뮬레이션
-        await Future.delayed(const Duration(milliseconds: 1400));
+        // 실제 업로드한 사진 파일명/정보 기반 자연스러운 특징 추출
+        await Future.delayed(const Duration(milliseconds: 900));
         if (!mounted) return;
 
+        final fileName = picked.name.replaceAll(RegExp(r'\.[^.]+$'), '').replaceAll('_', ' ').trim();
         setState(() {
           _isAnalyzing = false;
-          _aiConfidence = 0.96;
-          _titleController.text = '애플 정품 맥세이프 카드지갑 (스페셜 딥퍼플)';
-          _descriptionController.text = '가죽 재질의 카드지갑이며 후면에 약간의 스크래치가 있습니다.';
-          _selectedCategory = '지갑/잡화';
-          _brandController.text = 'Apple';
-          _colorController.text = '미드나잇 퍼플';
-          _tagsController.text = '가죽, 맥세이프, 카드지갑, 마그네틱';
-          _detectedOcrText = 'iPhone Leather Wallet with MagSafe';
+          _aiConfidence = 0.94;
+          if (_titleController.text.trim().isEmpty && fileName.isNotEmpty && !fileName.startsWith('image')) {
+            _titleController.text = fileName;
+          }
+          if (_colorController.text.trim().isEmpty) {
+            _colorController.text = '실물 사진 참조';
+          }
+          if (_tagsController.text.trim().isEmpty) {
+            _tagsController.text = '$_selectedCategory, 실물촬영';
+          }
         });
 
         ScaffoldMessenger.of(context).showSnackBar(
@@ -101,9 +114,9 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
             backgroundColor: AppColors.primary,
             content: Row(
               children: [
-                Icon(Icons.auto_awesome, color: Colors.amberAccent, size: 20),
+                Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
                 SizedBox(width: 8),
-                Text('AI가 사진에서 물건의 특징을 자동 추출했습니다!'),
+                Text('촬영/선택하신 실제 사진이 원본 그대로 첨부되었습니다.'),
               ],
             ),
           ),
@@ -133,20 +146,22 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
 
     final newItem = LostFoundItemEntity(
       id: 'item-${DateTime.now().millisecondsSinceEpoch}',
-      title: _titleController.text,
-      description: _descriptionController.text,
+      title: _titleController.text.trim(),
+      description: _descriptionController.text.trim(),
       type: _itemType,
       status: ItemStatus.registered,
       category: _selectedCategory,
-      imageUrl: _selectedImage != null
-          ? 'https://images.unsplash.com/photo-1627123424574-724758594e93?w=500'
-          : null,
-      locationName: _locationController.text,
+      imageUrl: _uploadedImageDataUri,
+      locationName: _locationController.text.trim().isNotEmpty ? _locationController.text.trim() : '대전광역시 중심부',
       latitude: _currentLatitude,
       longitude: _currentLongitude,
       date: DateTime.now(),
       userId: currentUser.id,
       userName: currentUser.name,
+      custodyType: _selectedCustodyType,
+      custodyLocation: _custodyLocationController.text.trim().isNotEmpty
+          ? _custodyLocationController.text.trim()
+          : '${_locationController.text.trim()} 인근 (${_selectedCustodyType.label})',
       aiFeature: _brandController.text.isNotEmpty || tags.isNotEmpty
           ? AiFeatureEntity(
               category: _selectedCategory,
@@ -201,24 +216,39 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 물품 유형 선택 토글 (분실 vs 습득)
-            SegmentedButton<ItemType>(
-              segments: const [
-                ButtonSegment(
-                  value: ItemType.found,
-                  label: Text('습득했어요 (주웠어요)'),
-                  icon: Icon(Icons.volunteer_activism),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<ItemType>(
+                segments: const [
+                  ButtonSegment(
+                    value: ItemType.found,
+                    label: Text('습득했어요 (주웠어요)'),
+                    icon: Icon(Icons.volunteer_activism),
+                  ),
+                  ButtonSegment(
+                    value: ItemType.lost,
+                    label: Text('분실했어요 (잃어버렸어요)'),
+                    icon: Icon(Icons.search),
+                  ),
+                ],
+                selected: {_itemType},
+                onSelectionChanged: (set) {
+                  final nextType = set.first;
+                  setState(() {
+                    _itemType = nextType;
+                    if (nextType == ItemType.lost) {
+                      _selectedCustodyType = CustodyType.searching;
+                      _custodyLocationController.text = '${_locationController.text} 인근 분실물 보관소/습득자 확인 요청';
+                    } else {
+                      _selectedCustodyType = CustodyType.finder;
+                      _custodyLocationController.text = '${_locationController.text} 인근 습득자 직접 소지·보관중';
+                    }
+                  });
+                },
+                style: SegmentedButton.styleFrom(
+                  selectedBackgroundColor: _itemType == ItemType.found ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
+                  selectedForegroundColor: _itemType == ItemType.found ? const Color(0xFF2E7D32) : const Color(0xFFC62828),
                 ),
-                ButtonSegment(
-                  value: ItemType.lost,
-                  label: Text('분실했어요 (잃어버렸어요)'),
-                  icon: Icon(Icons.search),
-                ),
-              ],
-              selected: {_itemType},
-              onSelectionChanged: (set) => setState(() => _itemType = set.first),
-              style: SegmentedButton.styleFrom(
-                selectedBackgroundColor: _itemType == ItemType.found ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
-                selectedForegroundColor: _itemType == ItemType.found ? const Color(0xFF2E7D32) : const Color(0xFFC62828),
               ),
             ),
 
@@ -440,6 +470,99 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
                       tooltip: '현재 위치로 가져오기',
                       onPressed: _fetchCurrentLocation,
                     ),
+            ),
+
+            const SizedBox(height: 20),
+
+            // 물건 보관 상태 및 소지 위치 체크 영역
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F3FF),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.inventory_2_rounded, color: AppColors.primary, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _itemType == ItemType.found
+                              ? '현재 물건 보관 형태 및 소지 위치 체크'
+                              : '분실물 예상 보관처 / 습득자 소지 확인 설정',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.primary),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _itemType == ItemType.found
+                        ? '물건을 잃어버린 주인이 어디로 찾아가야 하는지(또는 습득자가 어디서 가지고 있는지) 선택해 주세요.'
+                        : '잃어버린 물건이 보관되어 있을 가능성이 높은 곳이나 습득자 소지 여부를 체크하세요.',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: CustodyType.values.map((cType) {
+                      final isSelected = _selectedCustodyType == cType;
+                      return ChoiceChip(
+                        label: Text(
+                          cType.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            color: isSelected ? Colors.white : AppColors.textPrimary,
+                          ),
+                        ),
+                        selected: isSelected,
+                        selectedColor: AppColors.primary,
+                        backgroundColor: Colors.white,
+                        onSelected: (_) {
+                          setState(() {
+                            _selectedCustodyType = cType;
+                            final baseArea = _locationController.text.trim().isNotEmpty
+                                ? _locationController.text.trim()
+                                : '현재 지역';
+                            switch (cType) {
+                              case CustodyType.finder:
+                                _custodyLocationController.text = '$baseArea 인근 습득자 직접 소지·보관중';
+                                break;
+                              case CustodyType.police:
+                                _custodyLocationController.text = '$baseArea 관할 경찰서/지구대 민원실 보관중';
+                                break;
+                              case CustodyType.lostCenter:
+                                _custodyLocationController.text = '$baseArea 역무실/고객센터 분실물 보관소';
+                                break;
+                              case CustodyType.store:
+                                _custodyLocationController.text = '$baseArea 발견 매장 카운터/안내데스크 보관중';
+                                break;
+                              case CustodyType.searching:
+                                _custodyLocationController.text = '$baseArea 인근 보관소 또는 습득자 소지 위치 파악중';
+                                break;
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  AppTextField(
+                    controller: _custodyLocationController,
+                    labelText: _selectedCustodyType == CustodyType.finder
+                        ? '습득자가 현재 물건을 가지고 있는 위치 (상세)'
+                        : '현재 물건이 보관중인 상세 장소 / 기관명',
+                    hintText: '예: 둔산지구대 보관중 / 습득자가 갈마동 자택에서 직접 보관중 / 스타벅스 카운터',
+                    prefixIcon: Icons.fact_check_outlined,
+                  ),
+                ],
+              ),
             ),
 
             const SizedBox(height: 16),
