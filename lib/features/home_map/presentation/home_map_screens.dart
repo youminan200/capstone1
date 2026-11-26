@@ -9,6 +9,7 @@ import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
 import 'package:findy_app/shared/widgets/feedback_dialog.dart';
+import 'package:findy_app/shared/widgets/v2_feature_widgets.dart';
 import 'package:findy_app/features/home_map/presentation/kakao_map_view.dart';
 
 /// 메인 바텀 네비게이션 래퍼 쉘
@@ -284,13 +285,13 @@ class DashboardScreen extends ConsumerWidget {
 
               const SizedBox(height: 16),
 
-              // 빠른 바로가기 그리드
+              // 빠른 바로가기 그리드 (4대 기능 + v2.0 통합)
               Row(
                 children: [
                   Expanded(
                     child: _QuickActionCard(
                       title: '내 주변 지도',
-                      subtitle: '반경 3km 내 습득물',
+                      subtitle: '카카오맵 발견사진 마커',
                       icon: Icons.location_on,
                       color: const Color(0xFF673AB7),
                       onTap: () => context.go('/main/map'),
@@ -304,6 +305,30 @@ class DashboardScreen extends ConsumerWidget {
                       icon: Icons.auto_fix_high,
                       color: const Color(0xFF9C27B0),
                       onTap: () => context.push('/matching/item-dj-2'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _QuickActionCard(
+                      title: '경찰청 LOST112 연동',
+                      subtitle: '전국 경찰서·지하철 유실물',
+                      icon: Icons.local_police_outlined,
+                      color: const Color(0xFF0284C7),
+                      onTap: () => showLost112SyncSheet(context, ref),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _QuickActionCard(
+                      title: '스마트 QR태그·리워드',
+                      subtitle: '분실방지 스티커 & 포인트',
+                      icon: Icons.qr_code_2_rounded,
+                      color: const Color(0xFF15803D),
+                      onTap: () => context.go('/profile/edit'),
                     ),
                   ),
                 ],
@@ -521,6 +546,11 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
     final currentLocationAsync = ref.watch(currentLocationProvider);
     final myLocation = currentLocationAsync.value ?? LocationService.defaultLocation;
 
+    // 주변지도 탭에 진입하면 첫 번째 잊어버린 물건(또는 첫 물품)의 발견/분실 위치 사진 카드 UI가 기본으로 항상 뜨도록 설정
+    final activeItem = _focusedItem ??
+        filteredItems.where((i) => i.type == ItemType.lost).firstOrNull ??
+        filteredItems.firstOrNull;
+
     return Scaffold(
       appBar: AppBar(
         title: const Row(
@@ -679,7 +709,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                     separatorBuilder: (_, __) => const SizedBox(width: 6),
                     itemBuilder: (context, idx) {
                       final it = filteredItems[idx];
-                      final isSelected = _focusedItem?.id == it.id;
+                      final isSelected = activeItem?.id == it.id;
                       return ActionChip(
                         backgroundColor: isSelected
                             ? AppColors.primary
@@ -692,7 +722,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                               : (it.type == ItemType.found ? const Color(0xFF0F9D58) : const Color(0xFFDB4437)),
                         ),
                         label: Text(
-                          it.title,
+                          '${it.type == ItemType.lost ? "[분실]" : "[습득]"} ${it.title}',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -710,8 +740,8 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
             ),
           ),
 
-          // 하단 선택된 마커 미리보기 카드 (발견/분실 사진 + 현위치로부터 거리 + 어디서 발견/보관중인지 표시)
-          if (_focusedItem != null) ...[
+          // 하단 선택된 마커 미리보기 카드 (잊어버린 물건/발견된 물건 사진 + 현위치로부터 거리 + 어디서 발견/보관중인지 상시 표시)
+          if (activeItem != null) ...[
             Positioned(
               bottom: 16,
               left: 16,
@@ -720,12 +750,13 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                 final distMeters = LocationService.getDistanceBetween(
                   myLocation.latitude,
                   myLocation.longitude,
-                  _focusedItem!.latitude,
-                  _focusedItem!.longitude,
+                  activeItem.latitude,
+                  activeItem.longitude,
                 );
                 final distStr = distMeters < 1000
                     ? '${distMeters.toInt()}m'
                     : '${(distMeters / 1000).toStringAsFixed(1)}km';
+                final currentIdx = filteredItems.indexWhere((i) => i.id == activeItem.id);
 
                 return Card(
                   elevation: 8,
@@ -741,7 +772,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                           children: [
                             // 발견/분실 물건 현장 실물 사진 썸네일 (터치 시 크게 보기)
                             GestureDetector(
-                              onTap: () => _showPhotoZoomDialog(context, _focusedItem!),
+                              onTap: () => _showPhotoZoomDialog(context, activeItem),
                               child: Stack(
                                 children: [
                                   ClipRRect(
@@ -750,8 +781,8 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                       width: 86,
                                       height: 86,
                                       child: AppItemImage(
-                                        imageUrl: _focusedItem!.imageUrl,
-                                        category: _focusedItem!.category,
+                                        imageUrl: activeItem.imageUrl,
+                                        category: activeItem.category,
                                         width: 86,
                                         height: 86,
                                       ),
@@ -786,7 +817,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                 children: [
                                   Row(
                                     children: [
-                                      _focusedItem!.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                                      activeItem.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
                                       const SizedBox(width: 6),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -800,17 +831,28 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                         ),
                                       ),
                                       const Spacer(),
-                                      IconButton(
-                                        icon: const Icon(Icons.close, size: 20),
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
-                                        onPressed: () => setState(() => _focusedItem = null),
-                                      ),
+                                      if (filteredItems.length > 1)
+                                        TextButton.icon(
+                                          style: TextButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            minimumSize: Size.zero,
+                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          ),
+                                          icon: const Icon(Icons.skip_next_rounded, size: 16, color: AppColors.primary),
+                                          label: Text(
+                                            '다음 물건 (${currentIdx + 1}/${filteredItems.length})',
+                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                          ),
+                                          onPressed: () {
+                                            final nextIdx = (currentIdx + 1) % filteredItems.length;
+                                            setState(() => _focusedItem = filteredItems[nextIdx]);
+                                          },
+                                        ),
                                     ],
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
-                                    _focusedItem!.title,
+                                    activeItem.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
@@ -822,7 +864,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                       const SizedBox(width: 3),
                                       Expanded(
                                         child: Text(
-                                          '${_focusedItem!.type == ItemType.found ? "발견 장소" : "분실 장소"}: ${_focusedItem!.locationName}',
+                                          '${activeItem.type == ItemType.found ? "발견 장소" : "분실 장소"}: ${activeItem.locationName}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
@@ -832,7 +874,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    _focusedItem!.description,
+                                    activeItem.description,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
@@ -860,7 +902,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
-                                      '현재 보관/소지 현황: ${_focusedItem!.custodyType.label} (${_focusedItem!.userName})',
+                                      '현재 보관/소지 현황: ${activeItem.custodyType.label} (${activeItem.userName})',
                                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
                                     ),
                                   ),
@@ -868,7 +910,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                '📍 현재 보관처: ${_focusedItem!.custodyLocation.isNotEmpty ? _focusedItem!.custodyLocation : _focusedItem!.locationName}',
+                                '📍 현재 보관처: ${activeItem.custodyLocation.isNotEmpty ? activeItem.custodyLocation : activeItem.locationName}',
                                 style: const TextStyle(fontSize: 12, color: Color(0xFF166534)),
                               ),
                             ],
@@ -885,7 +927,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                   minimumSize: const Size(0, 42),
                                   padding: const EdgeInsets.symmetric(horizontal: 8),
                                 ),
-                                onPressed: () => _showPhotoZoomDialog(context, _focusedItem!),
+                                onPressed: () => _showPhotoZoomDialog(context, activeItem),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -893,7 +935,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                               child: AppButton(
                                 text: '상세 및 수령신청',
                                 height: 42,
-                                onPressed: () => context.push('/item/detail/${_focusedItem!.id}'),
+                                onPressed: () => context.push('/item/detail/${activeItem.id}'),
                               ),
                             ),
                           ],

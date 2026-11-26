@@ -6,6 +6,7 @@ import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
+import 'package:findy_app/shared/widgets/v2_feature_widgets.dart';
 
 /// 수령 요청서 작성 화면 (소유권 입증)
 class ClaimRequestScreen extends ConsumerStatefulWidget {
@@ -248,42 +249,103 @@ class ClaimManagementScreen extends ConsumerWidget {
                 ],
                 const Divider(height: 20),
                 if (isSent) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       Text('반환 확인 코드: ${claim.returnCode ?? "확인대기"}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      if (claim.status == ClaimStatus.approved)
-                        ElevatedButton(
-                          onPressed: () => context.push('/claim/verify/${claim.id}'),
-                          child: const Text('반환 완료 처리'),
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            ),
+                            icon: const Icon(Icons.chat_bubble_outline, size: 15),
+                            label: const Text('1:1 안심채팅·만남약속', style: TextStyle(fontSize: 12)),
+                            onPressed: () => showSafeChatSheet(
+                              context,
+                              partnerName: '습득 보관자',
+                              itemTitle: claim.itemTitle,
+                            ),
+                          ),
+                          if (claim.status == ClaimStatus.approved) ...[
+                            const SizedBox(width: 6),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              ),
+                              onPressed: () => context.push('/claim/verify/${claim.id}'),
+                              child: const Text('반환 완료 처리', style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
                 ] else ...[
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       Text('요청자: ${claim.requesterName}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                      const Spacer(),
-                      if (claim.status == ClaimStatus.pending) ...[
-                        OutlinedButton(
-                          onPressed: () {
-                            ref.read(claimsProvider.notifier).updateClaimStatus(claim.id, ClaimStatus.rejected);
-                          },
-                          child: const Text('반려'),
-                        ),
-                        const SizedBox(width: 8),
-                        ElevatedButton(
-                          onPressed: () {
-                            ref.read(claimsProvider.notifier).updateClaimStatus(claim.id, ClaimStatus.approved);
-                          },
-                          child: const Text('승인하기'),
-                        ),
-                      ] else ...[
-                        ElevatedButton(
-                          onPressed: () => context.push('/claim/verify/${claim.id}'),
-                          child: const Text('코드 검증/완료'),
-                        ),
-                      ],
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            ),
+                            icon: const Icon(Icons.chat_bubble_outline, size: 15),
+                            label: const Text('안심채팅', style: TextStyle(fontSize: 12)),
+                            onPressed: () => showSafeChatSheet(
+                              context,
+                              partnerName: claim.requesterName,
+                              itemTitle: claim.itemTitle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          if (claim.status == ClaimStatus.pending) ...[
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              ),
+                              onPressed: () {
+                                ref.read(claimsProvider.notifier).updateClaimStatus(claim.id, ClaimStatus.rejected);
+                              },
+                              child: const Text('반려', style: TextStyle(fontSize: 12)),
+                            ),
+                            const SizedBox(width: 6),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              ),
+                              onPressed: () {
+                                ref.read(claimsProvider.notifier).updateClaimStatus(claim.id, ClaimStatus.approved);
+                              },
+                              child: const Text('승인하기', style: TextStyle(fontSize: 12)),
+                            ),
+                          ] else ...[
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              ),
+                              onPressed: () => context.push('/claim/verify/${claim.id}'),
+                              child: const Text('코드 검증/완료', style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
                 ],

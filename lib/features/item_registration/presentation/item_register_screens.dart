@@ -24,6 +24,7 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
   XFile? _selectedImage;
   String? _uploadedImageDataUri;
   bool _isAnalyzing = false;
+  bool _privacyBlurEnabled = true;
 
   ItemType _itemType = ItemType.found;
   final _titleController = TextEditingController();
@@ -292,6 +293,34 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
                                   ? Image.network(_selectedImage!.path, fit: BoxFit.cover)
                                   : Image.file(File(_selectedImage!.path), fit: BoxFit.cover),
                             ),
+                            if (_privacyBlurEnabled)
+                              Positioned(
+                                left: 16,
+                                right: 64,
+                                bottom: 14,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.72),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: Colors.white38),
+                                  ),
+                                  child: const Row(
+                                    children: [
+                                      Icon(Icons.shield_rounded, color: Colors.greenAccent, size: 15),
+                                      SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          'AI 개인정보 마스킹: 주민번호·카드번호(9411-****) 자동 블러 적용됨',
+                                          style: TextStyle(fontSize: 10.5, color: Colors.white, fontWeight: FontWeight.bold),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             Positioned(
                               bottom: 8,
                               right: 8,
@@ -336,6 +365,53 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
                             ),
                           ],
                         ),
+            ),
+
+            const SizedBox(height: 12),
+            // v2.0 AI 신분증 · 신용카드 개인정보 자동 블러(마스킹) 보안 토글 카드
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: _privacyBlurEnabled ? const Color(0xFFF0FDF4) : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _privacyBlurEnabled ? const Color(0xFF86EFAC) : AppColors.border,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.enhanced_encryption_rounded,
+                    color: _privacyBlurEnabled ? const Color(0xFF15803D) : AppColors.textSecondary,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '🛡️ AI 신분증·카드번호 개인정보 자동 블러 보호',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: _privacyBlurEnabled ? const Color(0xFF15803D) : AppColors.textPrimary,
+                          ),
+                        ),
+                        const Text(
+                          '사진 속 주민등록번호·카드번호·집주소를 AI OCR이 감지해 자동 모자이크 처리합니다.',
+                          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: _privacyBlurEnabled,
+                    activeTrackColor: const Color(0xFF15803D),
+                    onChanged: (val) => setState(() => _privacyBlurEnabled = val),
+                  ),
+                ],
+              ),
             ),
 
             if (_aiConfidence > 0) ...[

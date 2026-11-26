@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Findy - AI 스마트 분실물 매칭</title>
+  <script>
+    (function() {
+      var p = window.location.pathname || '/';
+      var s = window.location.search || '';
+      var h = window.location.hash || '';
+      if (p !== '/' && p !== '/index.html' && p !== '/404.html') {
+        window.location.replace('/#' + p + s);
+      } else {
+        window.location.replace('/' + s + h);
+      }
+    })();
+  </script>
+</head>
+<body></body>
+</html>
+

@@ -126,6 +126,18 @@
   </div>
 
   <script>
+    // 구버전 서비스 워커(Path URL 캐시) 강제 해제 및 /main/map 경로를 /#/main/map으로 안전 변환
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function(registrations) {
+        for (let registration of registrations) {
+          registration.unregister();
+        }
+      });
+    }
+    if (window.location.pathname && window.location.pathname !== '/' && window.location.pathname !== '/index.html') {
+      window.history.replaceState(null, '', '/#' + window.location.pathname + window.location.search);
+    }
+
     window.addEventListener('flutter-first-frame', function () {
       var loader = document.getElementById('loading-indicator');
       if (loader) {

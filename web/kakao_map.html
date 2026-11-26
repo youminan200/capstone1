@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Findy Kakao Map Engine</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    html, body, #map { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #e8ecef; font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif; }
+  </style>
+  <script>
+    window.kakao = window.kakao || {};
+    window.kakao.maps = window.kakao.maps || {};
+    window.daum = window.daum || {};
+    window.daum.maps = window.kakao.maps;
+    (function () {
+      var e = kakao.maps;
+      e.apikey = "a5adf68d8a9557b5fa4b7c80205da47e";
+      e.version = "4.5.31";
+      e.readyState = 2;
+      e.onloadcallbacks = [];
+      e.URI_FUNC = {
+        ROADMAP: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD02/v26_9gizf/latest/" + n + "/" + a + "/" + t + ".png"; },
+        HYBRID: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_SKYH02/v25_rrauq/latest/" + n + "/" + a + "/" + t + ".png"; },
+        ROADVIEW: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_RV02/v21_crm6g/latest/" + n + "/" + a + "/" + t + ".png"; },
+        BICYCLE: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_BIKE02/v11_mke8n/latest/" + n + "/" + a + "/" + t + ".png"; },
+        USE_DISTRICT: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_CAD02/v24_uxsfo/latest/" + n + "/" + a + "/" + t + ".png"; },
+        SR: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_SR02/v25_fx9vk/latest/" + n + "/" + a + "/" + t + ".png"; },
+        BBOUND: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_BBOUND02/v22_hf5na/latest/" + n + "/" + a + "/" + t + ".png"; },
+        HBOUND: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNGSD_HBOUND02/v22_g5c3v/latest/" + n + "/" + a + "/" + t + ".png"; },
+        TRAFFIC: function (t, a, n) { return "ctt-image.kakaocdn.net/mapserver/file/realtimeroad/L" + n + "/" + a + "/" + t + ".png"; },
+        ROADMAP_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG02/v27_pps0b/latest/" + n + "/" + a + "/" + t + ".png"; },
+        HYBRID_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_SKYH02/v25_btjgn/latest/" + n + "/" + a + "/" + t + ".png"; },
+        ROADVIEW_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_RV02/v21_u7hyj/latest/" + n + "/" + a + "/" + t + ".png"; },
+        BICYCLE_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_BIKE02/v11_p94bn/latest/" + n + "/" + a + "/" + t + ".png"; },
+        USE_DISTRICT_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_CAD02/v23_wrgjp/latest/" + n + "/" + a + "/" + t + ".png"; },
+        SR_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_SR02/v25_c3vft/latest/" + n + "/" + a + "/" + t + ".png"; },
+        BBOUND_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_BBOUND02/v22_ct8sc/latest/" + n + "/" + a + "/" + t + ".png"; },
+        HBOUND_HD: function (t, a, n) { return "mts.kakaocdn.net/api/v1/tile/PNG_HBOUND02/v22_0gcm5/latest/" + n + "/" + a + "/" + t + ".png"; },
+        TRAFFIC_HD: function (t, a, n) { return "ctt-image.kakaocdn.net/mapserver/file/realtimeroad_hd/L" + n + "/" + a + "/" + t + ".png"; },
+        SKYVIEW: function (t, a, n) { return "map.kakaocdn.net/map_skyview/L" + n + "/" + a + "/" + t + ".jpg?v=160114"; },
+        SKYVIEW_HD: function (t, a, n) { return "map.kakaocdn.net/map_skyview_hd/L" + n + "/" + a + "/" + t + ".jpg?v=160107"; }
+      };
+      e.VERSION = { ROADMAP_SUFFIX: "" };
+      e.RESOURCE_PATH = { ROADVIEW_CSS: "https://t1.kakaocdn.net/roadviewjscore/core/openapi/standard/1.17.3/roadview.js" };
+      e.RESOURCE_DOMAIN = { STATIC: "t1.kakaocdn.net", STATIC_MAP: "spi.map.kakao.com", TUNNELING: "ssl.kakaocdn.net" };
+      e.load = function (cb) { cb(); };
+    })();
+  </script>
+  <script charset="UTF-8" src="https://t1.kakaocdn.net/mapjsapi/js/main/4.5.31/kakao.js"></script>
+  <script charset="UTF-8" src="https://t1.kakaocdn.net/mapjsapi/js/libs/services/1.1.5/services.js"></script>
+  <script charset="UTF-8" src="https://t1.kakaocdn.net/mapjsapi/js/libs/clusterer/1.1.5/clusterer.js"></script>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    var defaultMarkers = [
+      { id: 'item-dj-1', title: '무선 버즈 프로', lat: 36.3522, lng: 127.3782, type: 'found', custody: '습득자 직접 보관', loc: '둔산동 갤러리아 앞', foundLoc: '둔산동 타임월드 앞', img: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-dj-2', title: '브라운 가죽 지갑', lat: 36.3635, lng: 127.3458, type: 'lost', custody: '분실 위치 파악/추적중', loc: '유성지구대 확인중', foundLoc: '유성구 궁동 충남대 정문', img: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-dj-3', title: '블루투스 키보드', lat: 36.3504, lng: 127.3845, type: 'found', custody: '분실물 보관센터', loc: '시청역 역무실 보관함', foundLoc: '시청역 3번 출구', img: 'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-dj-4', title: '아이폰 15 프로', lat: 36.3581, lng: 127.3812, type: 'lost', custody: '경찰서/지구대 인계', loc: '둔산지구대 분실신고', foundLoc: '정부청사역 2번 출구', img: 'https://images.unsplash.com/photo-1512054502232-10a0a035d672?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-dj-5', title: '에어팟 프로 2세대', lat: 36.3452, lng: 127.3849, type: 'lost', custody: '분실 위치 파악/추적중', loc: '탄방역 유실물센터 확인중', foundLoc: '탄방역 4번 출구 인근', img: 'https://images.unsplash.com/photo-1606220588913-b3aacb4d2f46?auto=format&fit=crop&w=300&q=80' }
+    ];
+
+    function getParam(name, def) {
+      try {
+        var urlParams = new URLSearchParams(window.location.search);
+        return urlParams.get(name) || def;
+      } catch (e) {
+        return def;
+      }
+    }
+
+    var lat = parseFloat(getParam('lat', '36.3504'));
+    var lng = parseFloat(getParam('lng', '127.3845'));
+    var markers = defaultMarkers;
+
+    try {
+      var rawM = getParam('m', '');
+      if (rawM) {
+        markers = JSON.parse(decodeURIComponent(rawM));
+      }
+    } catch (e) {}
+
+    function buildMarkerCardHtml(item) {
+      var isLost = item.type === 'lost';
+      var bgColor = isLost ? '#E53935' : '#2E7D32';
+      var badgeText = isLost ? '🚨 분실물' : '📸 발견·보관';
+      var placeLabel = (isLost ? '분실: ' : '발견: ') + (item.foundLoc || item.loc || '');
+      var imgHtml = item.img
+        ? '<img src="' + item.img + '" style="width:42px;height:42px;border-radius:9px;object-fit:cover;border:1.5px solid #eee;flex-shrink:0;background:#f3f4f6;" onerror="this.style.display=\'none\'" />'
+        : '<div style="width:42px;height:42px;border-radius:9px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">📦</div>';
+
+      return '<div style="background:white;color:#1E1E24;padding:6px 9px;border-radius:14px;box-shadow:0 5px 14px rgba(0,0,0,0.28);border:2px solid ' + bgColor + ';display:inline-flex;align-items:center;gap:8px;max-width:240px;">' +
+        imgHtml +
+        '<div style="display:flex;flex-direction:column;gap:2px;overflow:hidden;">' +
+          '<div style="display:flex;align-items:center;gap:4px;">' +
+            '<span style="background:' + bgColor + ';color:white;padding:1.5px 5px;border-radius:6px;font-size:9.5px;font-weight:bold;flex-shrink:0;">' + badgeText + '</span>' +
+            '<span style="font-size:11.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + item.title + '</span>' +
+          '</div>' +
+          '<div style="font-size:10px;color:#374151;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📍 ' + placeLabel + '</div>' +
+          '<div style="font-size:9.5px;color:' + bgColor + ';font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🛡️ ' + (item.custody || '') + '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    function notifyTap(id) {
+      try {
+        if (window.parent && window.parent.onGoogleMarkerClick) {
+          window.parent.onGoogleMarkerClick(id);
+        } else if (window.parent && window.parent.onKakaoMarkerClick) {
+          window.parent.onKakaoMarkerClick(id);
+        }
+        if (window.FindyApp) {
+          window.FindyApp.postMessage(JSON.stringify({ type: 'markerTap', id: id }));
+        }
+      } catch (e) {}
+    }
+
+    function startMap() {
+      var container = document.getElementById('map');
+      if (window.kakao && window.kakao.maps && window.kakao.maps.LatLng) {
+        try {
+          var center = new kakao.maps.LatLng(lat, lng);
+          var map = new kakao.maps.Map(container, { center: center, level: 5 });
+          var zoomControl = new kakao.maps.ZoomControl();
+          map.addControl(zoomControl, kakao.maps.ControlPosition.RIGHT);
+
+          var userContent = document.createElement('div');
+          userContent.innerHTML =
+            '<div style="background:#2979FF;color:white;padding:5px 11px;border-radius:18px;font-size:11px;font-weight:bold;box-shadow:0 3px 8px rgba(41,121,255,0.45);display:flex;align-items:center;gap:5px;border:2px solid white;white-space:nowrap;">' +
+            '<span style="display:inline-block;width:8px;height:8px;background:#fff;border-radius:50%;"></span>내 현재 위치</div>';
+          new kakao.maps.CustomOverlay({ position: center, content: userContent, yAnchor: 1.2, zIndex: 10 }).setMap(map);
+
+          markers.forEach(function (item) {
+            var pos = new kakao.maps.LatLng(item.lat, item.lng);
+            var isLost = item.type === 'lost';
+            var el = document.createElement('div');
+            el.style.cursor = 'pointer';
+            el.innerHTML = buildMarkerCardHtml(item);
+            el.onclick = function () {
+              map.panTo(pos);
+              notifyTap(item.id);
+            };
+
+            var marker = new kakao.maps.Marker({ position: pos, map: map });
+            kakao.maps.event.addListener(marker, 'click', function () { el.onclick(); });
+            new kakao.maps.CustomOverlay({ position: pos, content: el, yAnchor: 1.45, zIndex: isLost ? 9 : 8 }).setMap(map);
+          });
+          return;
+        } catch (err) {
+          console.warn('Kakao map fallback to Leaflet:', err);
+        }
+      }
+
+      // Fallback: Leaflet 한국어 지도 + 사진 마커
+      if (window.L) {
+        var lmap = L.map('map', { center: [lat, lng], zoom: 14, zoomControl: false });
+        L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ko', { maxZoom: 20 }).addTo(lmap);
+        L.control.zoom({ position: 'bottomright' }).addTo(lmap);
+
+        var userIcon = L.divIcon({
+          className: 'u-icon',
+          html: '<div style="background:#2979FF;color:white;padding:5px 11px;border-radius:18px;font-size:11px;font-weight:bold;box-shadow:0 3px 8px rgba(41,121,255,0.45);display:inline-flex;align-items:center;gap:5px;border:2px solid white;white-space:nowrap;"><span style="display:inline-block;width:8px;height:8px;background:#fff;border-radius:50%;"></span>내 현재 위치</div>',
+          iconSize: [110, 30],
+          iconAnchor: [55, 15]
+        });
+        L.marker([lat, lng], { icon: userIcon, zIndexOffset: 1000 }).addTo(lmap);
+
+        markers.forEach(function (item) {
+          var icon = L.divIcon({
+            className: 'item-photo-icon',
+            html: buildMarkerCardHtml(item),
+            iconSize: null,
+            iconAnchor: [60, 40]
+          });
+          var m = L.marker([item.lat, item.lng], { icon: icon }).addTo(lmap);
+          m.on('click', function () {
+            lmap.flyTo([item.lat, item.lng]);
+            notifyTap(item.id);
+          });
+        });
+      }
+    }
+
+    window.addEventListener('load', function() {
+      setTimeout(startMap, 80);
+    });
+  </script>
+</body>
+</html>
+

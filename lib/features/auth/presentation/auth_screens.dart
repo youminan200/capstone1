@@ -8,6 +8,7 @@ import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
 import 'package:findy_app/shared/widgets/feedback_dialog.dart';
+import 'package:findy_app/shared/widgets/v2_feature_widgets.dart';
 
 /// 로그인 화면
 class LoginScreen extends ConsumerStatefulWidget {
@@ -504,6 +505,9 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+            // v2.0 스마트 QR 분실방지 스티커 발급 & 습득자 감사 사례 포인트 리워드 섹션
+            SmartQrAndRewardSection(userName: user.name),
             const SizedBox(height: 16),
             // 개발자 피드백 & 문의 지원 카드
             Container(
