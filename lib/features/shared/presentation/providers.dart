@@ -366,6 +366,9 @@ final currentLocationProvider = StateNotifierProvider<CurrentLocationNotifier, A
   return CurrentLocationNotifier();
 });
 
+/// 방금 등록하거나 선택하여 지도에서 즉시 포커싱할 물품 ID 프로바이더
+final newlyRegisteredItemIdProvider = StateProvider<String?>((ref) => null);
+
 class CurrentLocationNotifier extends StateNotifier<AsyncValue<LocationData>> {
   CurrentLocationNotifier() : super(const AsyncValue.data(LocationService.defaultLocation)) {
     // 앱 기동 시 사용자 실제 위치(GPS 또는 IP 기반) 자동 감지

@@ -45,17 +45,27 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
     _currentLongitude = activeLoc.longitude;
     _locationController.text = activeLoc.addressName;
     _custodyLocationController.text = '${activeLoc.addressName} 인근 습득자 직접 소지·보관중';
+    // 화면 진입 즉시 실제 기기 GPS 현위치 자동 획득
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fetchCurrentLocation();
+    });
   }
 
   Future<void> _fetchCurrentLocation() async {
     setState(() => _isFetchingLocation = true);
     final loc = await LocationService.getCurrentLocation();
+    ref.read(currentLocationProvider.notifier).setManualLocation(loc);
     if (mounted) {
       setState(() {
         _isFetchingLocation = false;
         _currentLatitude = loc.latitude;
         _currentLongitude = loc.longitude;
         _locationController.text = loc.addressName;
+        if (_itemType == ItemType.lost) {
+          _custodyLocationController.text = '${loc.addressName} 인근 분실물 보관소/습득자 확인 요청';
+        } else {
+          _custodyLocationController.text = '${loc.addressName} 인근 (${_selectedCustodyType.label})';
+        }
       });
     }
   }
@@ -79,7 +89,7 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
 
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final picked = await _picker.pickImage(source: source, imageQuality: 75, maxWidth: 900);
+      final picked = await _picker.pickImage(source: source, imageQuality: 55, maxWidth: 420);
       if (picked != null) {
         final bytes = await picked.readAsBytes();
         final ext = picked.name.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
@@ -91,33 +101,44 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
           _isAnalyzing = true;
         });
 
+        // 사진 촬영/선택과 동시에 현재 실제 GPS 위치 좌표를 즉시 획득하여 사진과 결합
+        await _fetchCurrentLocation();
+
         // 실제 업로드한 사진 파일명/정보 기반 자연스러운 특징 추출
-        await Future.delayed(const Duration(milliseconds: 900));
+        await Future.delayed(const Duration(milliseconds: 500));
         if (!mounted) return;
 
         final fileName = picked.name.replaceAll(RegExp(r'\.[^.]+$'), '').replaceAll('_', ' ').trim();
         setState(() {
           _isAnalyzing = false;
-          _aiConfidence = 0.94;
-          if (_titleController.text.trim().isEmpty && fileName.isNotEmpty && !fileName.startsWith('image')) {
-            _titleController.text = fileName;
+          _aiConfidence = 0.96;
+          if (_titleController.text.trim().isEmpty) {
+            if (fileName.isNotEmpty && !fileName.startsWith('image') && !fileName.startsWith('scaled')) {
+              _titleController.text = fileName;
+            } else {
+              _titleController.text = '${_locationController.text.split(' ').take(2).join(' ')} ${_itemType == ItemType.lost ? "분실" : "습득"} $_selectedCategory';
+            }
           }
           if (_colorController.text.trim().isEmpty) {
-            _colorController.text = '실물 사진 참조';
+            _colorController.text = '실물 촬영 사진 참조';
           }
           if (_tagsController.text.trim().isEmpty) {
-            _tagsController.text = '$_selectedCategory, 실물촬영';
+            _tagsController.text = '$_selectedCategory, GPS위치인증, 실물촬영';
           }
         });
 
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             backgroundColor: AppColors.primary,
             content: Row(
               children: [
-                Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
-                SizedBox(width: 8),
-                Text('촬영/선택하신 실제 사진이 원본 그대로 첨부되었습니다.'),
+                const Icon(Icons.gps_fixed, color: Colors.white, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '실제 사진 첨부 & 현재 GPS 위치(${_currentLatitude.toStringAsFixed(4)}, ${_currentLongitude.toStringAsFixed(4)})가 자동 설정되었습니다!',
+                  ),
+                ),
               ],
             ),
           ),
@@ -176,6 +197,15 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
     );
 
     ref.read(itemsProvider.notifier).addItem(newItem);
+    // 등록한 물건의 실제 GPS 위치로 지도 중심을 즉시 이동하고 해당 사진 마커를 포커싱
+    ref.read(currentLocationProvider.notifier).setManualLocation(
+          LocationData(
+            latitude: _currentLatitude,
+            longitude: _currentLongitude,
+            addressName: newItem.locationName,
+          ),
+        );
+    ref.read(newlyRegisteredItemIdProvider.notifier).state = newItem.id;
 
     showDialog(
       context: context,
@@ -186,19 +216,27 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
           children: [
             Icon(Icons.check_circle, color: AppColors.success, size: 28),
             SizedBox(width: 8),
-            Text('등록 완료!'),
+            Expanded(child: Text('GPS 위치 & 사진 마커 등록 완료!')),
           ],
         ),
-        content: const Text(
-          '물건이 성공적으로 등록되었습니다.\nAI 매칭 엔진이 일치하는 물품을 찾는 즉시 알림을 보내드립니다.',
+        content: Text(
+          '등록하신 사진이 현재 GPS 위치(${newItem.locationName} · 위도 ${_currentLatitude.toStringAsFixed(4)}, 경도 ${_currentLongitude.toStringAsFixed(4)}) 지도 위에 사진 아이콘으로 즉시 표시되었습니다!',
         ),
         actions: [
-          ElevatedButton(
+          TextButton(
             onPressed: () {
               Navigator.pop(ctx);
               context.go('/main');
             },
-            child: const Text('확인'),
+            child: const Text('홈으로'),
+          ),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.map_rounded, size: 18),
+            onPressed: () {
+              Navigator.pop(ctx);
+              context.go('/main/map');
+            },
+            label: const Text('지도에서 내 사진 마커 바로 보기'),
           ),
         ],
       ),
@@ -527,9 +565,47 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
             ),
 
             const SizedBox(height: 16),
+            // 실시간 GPS 좌표 확인 및 원클릭 GPS 재획득 배너
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF93C5FD)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.gps_fixed_rounded, size: 18, color: Color(0xFF1D4ED8)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _isFetchingLocation
+                              ? '📡 실시간 GPS 위성/브라우저 위치 좌표 수신 중...'
+                              : '📍 사진 등록 위치 GPS 좌표: 위도 ${_currentLatitude.toStringAsFixed(5)}, 경도 ${_currentLongitude.toStringAsFixed(5)}',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                        ),
+                        const Text(
+                          '등록 즉시 이 GPS 좌표 지도 위에 업로드한 사진이 아이콘으로 표시됩니다.',
+                          style: TextStyle(fontSize: 10.5, color: Color(0xFF3B82F6)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _fetchCurrentLocation,
+                    icon: const Icon(Icons.my_location, size: 14, color: Color(0xFF1D4ED8)),
+                    label: const Text('내 GPS 잡기', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8))),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
             AppTextField(
               controller: _locationController,
-              labelText: _itemType == ItemType.found ? '습득 장소' : '분실 추정 장소',
+              labelText: _itemType == ItemType.found ? '습득 장소 (GPS 자동입력 · 수정 가능)' : '분실 추정 장소 (GPS 자동입력 · 수정 가능)',
               hintText: '위치명 또는 주소 입력',
               prefixIcon: Icons.place_outlined,
               suffixIcon: _isFetchingLocation

@@ -545,11 +545,19 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
     final filteredItems = _selectedFilter == null ? items : items.where((i) => i.type == _selectedFilter).toList();
     final currentLocationAsync = ref.watch(currentLocationProvider);
     final myLocation = currentLocationAsync.value ?? LocationService.defaultLocation;
+    final newlyRegisteredId = ref.watch(newlyRegisteredItemIdProvider);
+    final newlyRegisteredItem = newlyRegisteredId != null
+        ? items.where((i) => i.id == newlyRegisteredId).firstOrNull
+        : null;
 
-    // 주변지도 탭에 진입하면 첫 번째 잊어버린 물건(또는 첫 물품)의 발견/분실 위치 사진 카드 UI가 기본으로 항상 뜨도록 설정
+    // 방금 등록한 물건이 있으면 그 물건을 최우선으로 포커싱하고, 없으면 선택된 물건 또는 첫 번째 분실물 표시
     final activeItem = _focusedItem ??
+        newlyRegisteredItem ??
         filteredItems.where((i) => i.type == ItemType.lost).firstOrNull ??
         filteredItems.firstOrNull;
+
+    final mapCenterLat = _focusedItem?.latitude ?? newlyRegisteredItem?.latitude ?? myLocation.latitude;
+    final mapCenterLng = _focusedItem?.longitude ?? newlyRegisteredItem?.longitude ?? myLocation.longitude;
 
     return Scaffold(
       appBar: AppBar(
@@ -611,8 +619,8 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
               // 실제 Google/Kakao Maps 타일 뷰 (인터랙티브 웹/모바일 맵)
               Positioned.fill(
                 child: KakaoMapView(
-                  latitude: myLocation.latitude,
-                  longitude: myLocation.longitude,
+                  latitude: mapCenterLat,
+                  longitude: mapCenterLng,
                   items: filteredItems,
                   onMarkerTap: (itemId) {
                     final found = items.where((i) => i.id == itemId).firstOrNull;

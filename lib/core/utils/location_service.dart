@@ -41,9 +41,41 @@ class LocationService {
     LocationData(latitude: 35.1595, longitude: 126.8526, addressName: '광주 상무지구/서구'),
   ];
 
+  /// 좌표를 바탕으로 실제 도로명/동/건물 주소를 역지오코딩(Reverse Geocoding)하여 반환
+  static Future<String> reverseGeocodeAddress(double lat, double lng) async {
+    try {
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 3),
+          receiveTimeout: const Duration(seconds: 3),
+          headers: {'Accept-Language': 'ko-KR,ko;q=0.9'},
+        ),
+      );
+      final res = await dio.get(
+        'https://nominatim.openstreetmap.org/reverse?format=json&lat=$lat&lon=$lng&zoom=18&addressdetails=1',
+      );
+      if (res.statusCode == 200 && res.data != null) {
+        final data = res.data is String ? jsonDecode(res.data as String) : res.data;
+        final addr = data['address'] as Map<String, dynamic>?;
+        if (addr != null) {
+          final city = (addr['city'] ?? addr['province'] ?? addr['state'] ?? '').toString();
+          final borough = (addr['borough'] ?? addr['county'] ?? addr['city_district'] ?? '').toString();
+          final suburb = (addr['suburb'] ?? addr['quarter'] ?? addr['neighbourhood'] ?? addr['village'] ?? '').toString();
+          final road = (addr['road'] ?? addr['pedestrian'] ?? '').toString();
+          final building = (addr['amenity'] ?? addr['building'] ?? addr['shop'] ?? '').toString();
+          final parts = [city, borough, suburb, road, building].where((s) => s.trim().isNotEmpty).toList();
+          if (parts.isNotEmpty) {
+            return parts.join(' ');
+          }
+        }
+      }
+    } catch (_) {}
+    return _getApproximateAddress(lat, lng);
+  }
+
   /// 기기의 실제 GPS 현위치를 획득 (실패 시 IP 기반 실제 사용자 위치로 자동 감지)
   static Future<LocationData> getCurrentLocation() async {
-    // 1. 하드웨어 GPS 우선 시도
+    // 1. 하드웨어/브라우저 고정밀 GPS 우선 시도
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (serviceEnabled) {
@@ -55,12 +87,12 @@ class LocationService {
         if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
           final Position position = await Geolocator.getCurrentPosition(
             locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.medium,
-              timeLimit: Duration(seconds: 4),
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 5),
             ),
           );
 
-          final name = _getApproximateAddress(position.latitude, position.longitude);
+          final name = await reverseGeocodeAddress(position.latitude, position.longitude);
           return LocationData(
             latitude: position.latitude,
             longitude: position.longitude,
