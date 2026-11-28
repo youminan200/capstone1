@@ -11,12 +11,14 @@ Widget buildKakaoMapView({
   required double longitude,
   required List<LostFoundItemEntity> items,
   Function(String itemId)? onMarkerTap,
+  bool interactive = true,
 }) {
   return _KakaoMapWebWidget(
     latitude: latitude,
     longitude: longitude,
     items: items,
     onMarkerTap: onMarkerTap,
+    interactive: interactive,
   );
 }
 
@@ -25,12 +27,14 @@ class _KakaoMapWebWidget extends StatefulWidget {
   final double longitude;
   final List<LostFoundItemEntity> items;
   final Function(String itemId)? onMarkerTap;
+  final bool interactive;
 
   const _KakaoMapWebWidget({
     required this.latitude,
     required this.longitude,
     required this.items,
     this.onMarkerTap,
+    this.interactive = true,
   });
 
   @override
@@ -40,6 +44,8 @@ class _KakaoMapWebWidget extends StatefulWidget {
 class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
   late final String _viewId;
   late final web.HTMLIFrameElement _iframe;
+  web.EventListener? _messageListener;
+  DateTime? _lastTapTime;
 
   @override
   void initState() {
@@ -51,36 +57,51 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
     _setupMarkerClickListener();
   }
 
+  void _handleMarkerTap(String id) {
+    if (!widget.interactive) return;
+    final now = DateTime.now();
+    if (_lastTapTime != null && now.difference(_lastTapTime!) < const Duration(milliseconds: 350)) {
+      return;
+    }
+    _lastTapTime = now;
+    widget.onMarkerTap?.call(id);
+  }
+
   void _setupMarkerClickListener() {
     try {
       final window = js_interop.globalContext;
       final callback = ((js_interop.JSString id) {
-        final idStr = id.toDart;
-        if (widget.onMarkerTap != null) {
-          widget.onMarkerTap!(idStr);
-        }
+        _handleMarkerTap(id.toDart);
       }).toJS;
       window.setProperty('onGoogleMarkerClick'.toJS, callback);
       window.setProperty('onKakaoMarkerClick'.toJS, callback);
 
-      web.window.addEventListener(
-        'message',
-        ((web.Event event) {
-          try {
-            final msgEvent = event as web.MessageEvent;
-            final dataStr = msgEvent.data?.toString() ?? '';
-            if (dataStr.contains('markerTap')) {
-              final decoded = jsonDecode(dataStr);
-              if (decoded is Map && decoded['type'] == 'markerTap' && widget.onMarkerTap != null) {
-                widget.onMarkerTap!(decoded['id'].toString());
-              }
+      _messageListener = ((web.Event event) {
+        try {
+          final msgEvent = event as web.MessageEvent;
+          final dataStr = msgEvent.data?.toString() ?? '';
+          if (dataStr.contains('markerTap')) {
+            final decoded = jsonDecode(dataStr);
+            if (decoded is Map && decoded['type'] == 'markerTap') {
+              _handleMarkerTap(decoded['id'].toString());
             }
-          } catch (_) {}
-        }).toJS,
-      );
+          }
+        } catch (_) {}
+      }).toJS;
+      web.window.addEventListener('message', _messageListener);
     } catch (e) {
       debugPrint('Marker click listener error: $e');
     }
+  }
+
+  @override
+  void dispose() {
+    if (_messageListener != null) {
+      try {
+        web.window.removeEventListener('message', _messageListener);
+      } catch (_) {}
+    }
+    super.dispose();
   }
 
   void _registerViewFactory() {
@@ -92,6 +113,7 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       _iframe.style.position = 'absolute';
       _iframe.style.top = '0';
       _iframe.style.left = '0';
+      _iframe.style.pointerEvents = widget.interactive ? 'auto' : 'none';
       _iframe.srcdoc = _buildMapHtml().toJS;
       return _iframe;
     });
@@ -191,18 +213,20 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
           window.parent.onGoogleMarkerClick(id);
         } else if (window.parent && window.parent.onKakaoMarkerClick) {
           window.parent.onKakaoMarkerClick(id);
-        }
-        if (window.parent && window.parent.postMessage) {
+        } else if (window.parent && window.parent.postMessage) {
           window.parent.postMessage(JSON.stringify({ type: 'markerTap', id: id }), '*');
         }
       } catch (e) {}
     }
 
+    var mapInitialized = false;
     function initMap() {
+      if (mapInitialized) return;
       if (!window.L) {
         setTimeout(initMap, 80);
         return;
       }
+      mapInitialized = true;
       var map = L.map('map', {
         center: [lat, lng],
         zoom: 14,
@@ -265,6 +289,10 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
   @override
   void didUpdateWidget(covariant _KakaoMapWebWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.interactive != widget.interactive) {
+      _iframe.style.pointerEvents = widget.interactive ? 'auto' : 'none';
+    }
 
     if (oldWidget.latitude != widget.latitude ||
         oldWidget.longitude != widget.longitude ||

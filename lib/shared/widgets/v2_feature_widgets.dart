@@ -5,9 +5,12 @@ import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 
 /// 1. 1:1 익명 안심 채팅 & 안심 만남 장소(지구대/역무실) 약속 바텀시트
-void showSafeChatSheet(BuildContext context, {required String partnerName, required String itemTitle}) {
-  showModalBottomSheet(
+Future<void> showSafeChatSheet(BuildContext context, {required String partnerName, required String itemTitle}) {
+  return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
+    isDismissible: true,
+    enableDrag: true,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
@@ -263,9 +266,12 @@ class _SafeChatModalState extends State<_SafeChatModal> {
 }
 
 /// 2. 경찰청(LOST112) & 지하철 유실물 센터 실시간 통합 조회 바텀시트
-void showLost112SyncSheet(BuildContext context, WidgetRef ref) {
-  showModalBottomSheet(
+Future<void> showLost112SyncSheet(BuildContext context, WidgetRef ref) {
+  return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
+    isDismissible: true,
+    enableDrag: true,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),

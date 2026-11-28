@@ -538,6 +538,19 @@ class MapExploreScreen extends ConsumerStatefulWidget {
 class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
   ItemType? _selectedFilter;
   LostFoundItemEntity? _focusedItem;
+  bool _isPreviewCardDismissed = false;
+  int _openModalCount = 0;
+
+  Future<T?> _runWithMapPaused<T>(Future<T?> Function() openModal) async {
+    if (mounted) setState(() => _openModalCount++);
+    try {
+      return await openModal();
+    } finally {
+      if (mounted) {
+        setState(() => _openModalCount = (_openModalCount - 1).clamp(0, 99));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -622,10 +635,15 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                   latitude: mapCenterLat,
                   longitude: mapCenterLng,
                   items: filteredItems,
+                  interactive: _openModalCount == 0,
                   onMarkerTap: (itemId) {
+                    if (_openModalCount > 0) return;
                     final found = items.where((i) => i.id == itemId).firstOrNull;
                     if (found != null) {
-                      setState(() => _focusedItem = found);
+                      setState(() {
+                        _focusedItem = found;
+                        _isPreviewCardDismissed = false;
+                      });
                       _showInstantOwnerFinderMatchDialog(context, ref, found);
                     }
                   },
@@ -739,7 +757,10 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                           ),
                         ),
                         onPressed: () {
-                          setState(() => _focusedItem = it);
+                          setState(() {
+                            _focusedItem = it;
+                            _isPreviewCardDismissed = false;
+                          });
                         },
                       );
                     },
@@ -750,7 +771,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
           ),
 
           // 하단 선택된 마커 미리보기 카드 (잊어버린 물건/발견된 물건 사진 + 현위치로부터 거리 + 어디서 발견/보관중인지 상시 표시)
-          if (activeItem != null) ...[
+          if (activeItem != null && !_isPreviewCardDismissed) ...[
             Positioned(
               bottom: 16,
               left: 16,
@@ -857,6 +878,14 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                             setState(() => _focusedItem = filteredItems[nextIdx]);
                                           },
                                         ),
+                                      IconButton(
+                                        icon: const Icon(Icons.close, size: 18, color: AppColors.textSecondary),
+                                        tooltip: '카드 닫기',
+                                        padding: const EdgeInsets.all(2),
+                                        constraints: const BoxConstraints(),
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => setState(() => _isPreviewCardDismissed = true),
+                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 6),
@@ -969,6 +998,28 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                 );
               }),
             ),
+          ] else if (_isPreviewCardDismissed && filteredItems.isNotEmpty) ...[
+            Positioned(
+              bottom: 16,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.layers_rounded, size: 17, color: Colors.white),
+                  label: Text(
+                    '물품 카드 다시 보기 (${filteredItems.length})',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    elevation: 6,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  ),
+                  onPressed: () => setState(() => _isPreviewCardDismissed = false),
+                ),
+              ),
+            ),
           ],
         ],
       ),
@@ -976,32 +1027,37 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
   }
 
   void _showLocationSelectSheet(BuildContext context, WidgetRef ref, LocationData currentLoc) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        final textCtrl = TextEditingController(text: currentLoc.addressName);
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('내 실제 위치 설정', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                  IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
-                ],
-              ),
+    _runWithMapPaused(() {
+      return showModalBottomSheet<void>(
+        context: context,
+        useRootNavigator: true,
+        isDismissible: true,
+        enableDrag: true,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) {
+          final textCtrl = TextEditingController(text: currentLoc.addressName);
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 20,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('내 실제 위치 설정', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(ctx).pop()),
+                  ],
+                ),
               const SizedBox(height: 12),
               const Text('현재 계신 실제 주소나 동/역 이름을 직접 입력하거나 아래 주요 지역을 선택하세요:', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
               const SizedBox(height: 14),
@@ -1073,20 +1129,22 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                 }).toList(),
               ),
               const SizedBox(height: 16),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.my_location),
-                label: const Text('기기 실제 GPS로 자동 감지 재시도'),
-                style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 46)),
-                onPressed: () async {
-                  Navigator.pop(ctx);
-                  await ref.read(currentLocationProvider.notifier).refreshLocation();
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.my_location),
+                  label: const Text('기기 실제 GPS로 자동 감지 재시도'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 46)),
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await ref.read(currentLocationProvider.notifier).refreshLocation();
+                  },
+                ),
+              ],
+            ),
+            ),
+          );
+        },
+      );
+    });
   }
 
   void _showInstantOwnerFinderMatchDialog(BuildContext context, WidgetRef ref, LostFoundItemEntity item) {
@@ -1099,361 +1157,388 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
           : '지도에 올라온 "${item.title}" 분실물을 제가 발견하여 안전하게 보관 중입니다!',
     );
 
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.handshake_rounded, color: AppColors.primary, size: 22),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isFoundItem ? '내 물건 찾음! 습득자 1:1 즉시 매칭' : '분실물 발견! 주인 1:1 즉시 매칭',
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
-                          ),
-                          Text(
-                            '올려준 사람(${item.userName}님)과 실시간 안전 매칭을 연결합니다',
-                            style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const Divider(height: 22),
-                // 주인 <-> 물건 사진 <-> 습득자 매칭 브릿지 카드
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFF3E5F5), Color(0xFFEDE7F6)],
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-                  ),
-                  child: Column(
+    _runWithMapPaused(() {
+      return showDialog<void>(
+        context: context,
+        useRootNavigator: true,
+        barrierDismissible: true,
+        builder: (ctx) {
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          // 나 (주인/발견자)
-                          Column(
-                            children: [
-                              const CircleAvatar(
-                                radius: 22,
-                                backgroundColor: AppColors.primary,
-                                child: Icon(Icons.person, color: Colors.white, size: 24),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${currentUser.name} (나)',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                              ),
-                              Text(
-                                isFoundItem ? '물건 주인' : '발견 제보자',
-                                style: const TextStyle(fontSize: 10, color: AppColors.primary, fontWeight: FontWeight.w700),
-                              ),
-                            ],
-                          ),
-                          // 가운데 지도 사진 아이콘
-                          Column(
-                            children: [
-                              ClipOval(
-                                child: SizedBox(
-                                  width: 54,
-                                  height: 54,
-                                  child: AppItemImage(
-                                    imageUrl: item.imageUrl,
-                                    category: item.category,
-                                    width: 54,
-                                    height: 54,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: AppColors.success,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Text(
-                                  '⚡ AI 98% 매칭',
-                                  style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ],
-                          ),
-                          // 올려준 사람 (습득자/등록자)
-                          Column(
-                            children: [
-                              const CircleAvatar(
-                                radius: 22,
-                                backgroundColor: Color(0xFF15803D),
-                                child: Icon(Icons.verified_user_rounded, color: Colors.white, size: 22),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${item.userName}님',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                              ),
-                              Text(
-                                isFoundItem ? '물건 올려준 습득자' : '분실 등록 주인',
-                                style: const TextStyle(fontSize: 10, color: Color(0xFF15803D), fontWeight: FontWeight.w700),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
                       Container(
-                        width: double.infinity,
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
+                          color: AppColors.primary.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
                         ),
+                        child: const Icon(Icons.handshake_rounded, color: AppColors.primary, size: 22),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '📦 대상 물품: ${item.title}',
-                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                              isFoundItem ? '내 물건 찾음! 습득자 1:1 즉시 매칭' : '분실물 발견! 주인 1:1 즉시 매칭',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
                             ),
-                            const SizedBox(height: 2),
                             Text(
-                              '📍 보관/발견 위치: ${item.displayCustodyInfo}',
+                              '올려준 사람(${item.userName}님)과 실시간 안전 매칭을 연결합니다',
                               style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                             ),
                           ],
                         ),
                       ),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        tooltip: '닫기',
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  '✍️ 등록자에게 전달할 본인 확인·매칭 메시지',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: secretCtrl,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    hintText: '물건 특징이나 수령 희망 시간/장소를 적어주세요',
-                    filled: true,
-                    fillColor: const Color(0xFFF9FAFB),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          context.push('/item/detail/${item.id}');
-                        },
-                        child: const Text('물품 상세 보기'),
+                  const Divider(height: 22),
+                  // 주인 <-> 물건 사진 <-> 습득자 매칭 브릿지 카드
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFF3E5F5), Color(0xFFEDE7F6)],
                       ),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton.icon(
-                        icon: const Icon(Icons.bolt_rounded, size: 18, color: Colors.white),
-                        label: Text(
-                          '${item.userName}님과 매칭 확정 & 안심채팅',
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          minimumSize: const Size(0, 46),
-                        ),
-                        onPressed: () {
-                          final newClaim = ClaimEntity(
-                            id: 'claim-${DateTime.now().millisecondsSinceEpoch}',
-                            itemId: item.id,
-                            itemTitle: item.title,
-                            requesterId: currentUser.id,
-                            requesterName: currentUser.name,
-                            keeperId: item.userId,
-                            reason: secretCtrl.text.trim(),
-                            secretFeatureAnswer: '지도 사진 아이콘에서 주인 확인 후 1:1 매칭됨',
-                            status: ClaimStatus.approved,
-                            requestedAt: DateTime.now(),
-                            returnCode: returnCode,
-                          );
-                          ref.read(claimsProvider.notifier).addClaim(newClaim);
-                          ref.read(itemsProvider.notifier).updateItemStatus(item.id, ItemStatus.matching);
-                          Navigator.pop(ctx);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              backgroundColor: const Color(0xFF15803D),
-                              content: Text(
-                                '🎉 ${item.userName}님과 1:1 매칭이 완료되었습니다! (반환 보안코드: $returnCode) 안심채팅창을 엽니다.',
-                              ),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            // 나 (주인/발견자)
+                            Column(
+                              children: [
+                                const CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: AppColors.primary,
+                                  child: Icon(Icons.person, color: Colors.white, size: 24),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${currentUser.name} (나)',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                                Text(
+                                  isFoundItem ? '물건 주인' : '발견 제보자',
+                                  style: const TextStyle(fontSize: 10, color: AppColors.primary, fontWeight: FontWeight.w700),
+                                ),
+                              ],
                             ),
-                          );
-                          showSafeChatSheet(
-                            context,
-                            partnerName: item.userName,
-                            itemTitle: item.title,
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  void _showPhotoZoomDialog(BuildContext context, LostFoundItemEntity item) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  SizedBox(
-                    width: 420,
-                    height: 300,
-                    child: AppItemImage(
-                      imageUrl: item.imageUrl,
-                      category: item.category,
-                      width: 420,
-                      height: 300,
+                            // 가운데 지도 사진 아이콘
+                            Column(
+                              children: [
+                                ClipOval(
+                                  child: SizedBox(
+                                    width: 54,
+                                    height: 54,
+                                    child: AppItemImage(
+                                      imageUrl: item.imageUrl,
+                                      category: item.category,
+                                      width: 54,
+                                      height: 54,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.success,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Text(
+                                    '⚡ AI 98% 매칭',
+                                    style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            // 올려준 사람 (습득자/등록자)
+                            Column(
+                              children: [
+                                const CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: Color(0xFF15803D),
+                                  child: Icon(Icons.verified_user_rounded, color: Colors.white, size: 22),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${item.userName}님',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                                Text(
+                                  isFoundItem ? '물건 올려준 습득자' : '분실 등록 주인',
+                                  style: const TextStyle(fontSize: 10, color: Color(0xFF15803D), fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '📦 대상 물품: ${item.title}',
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '📍 보관/발견 위치: ${item.displayCustodyInfo}',
+                                style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Positioned(
-                    top: 10,
-                    left: 10,
-                    child: item.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                  const SizedBox(height: 14),
+                  const Text(
+                    '✍️ 등록자에게 전달할 본인 확인·매칭 메시지',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Colors.black.withValues(alpha: 0.6),
-                      child: IconButton(
-                        icon: const Icon(Icons.close, size: 16, color: Colors.white),
-                        padding: EdgeInsets.zero,
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: secretCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      hintText: '물건 특징이나 수령 희망 시간/장소를 적어주세요',
+                      filled: true,
+                      fillColor: const Color(0xFFF9FAFB),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('닫기'),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            context.push('/item/detail/${item.id}');
+                          },
+                          child: const Text('상세 보기'),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.bolt_rounded, size: 18, color: Colors.white),
+                          label: Text(
+                            '${item.userName}님과 매칭 확정',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            minimumSize: const Size(0, 46),
+                          ),
+                          onPressed: () {
+                            final newClaim = ClaimEntity(
+                              id: 'claim-${DateTime.now().millisecondsSinceEpoch}',
+                              itemId: item.id,
+                              itemTitle: item.title,
+                              requesterId: currentUser.id,
+                              requesterName: currentUser.name,
+                              keeperId: item.userId,
+                              reason: secretCtrl.text.trim(),
+                              secretFeatureAnswer: '지도 사진 아이콘에서 주인 확인 후 1:1 매칭됨',
+                              status: ClaimStatus.approved,
+                              requestedAt: DateTime.now(),
+                              returnCode: returnCode,
+                            );
+                            ref.read(claimsProvider.notifier).addClaim(newClaim);
+                            ref.read(itemsProvider.notifier).updateItemStatus(item.id, ItemStatus.matching);
+                            Navigator.of(ctx).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                backgroundColor: const Color(0xFF15803D),
+                                content: Text(
+                                  '🎉 ${item.userName}님과 1:1 매칭이 완료되었습니다! (반환 보안코드: $returnCode) 안심채팅창을 엽니다.',
+                                ),
+                              ),
+                            );
+                            _runWithMapPaused(() => showSafeChatSheet(
+                                  context,
+                                  partnerName: item.userName,
+                                  itemTitle: item.title,
+                                ));
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+          );
+        },
+      );
+    });
+  }
+
+  void _showPhotoZoomDialog(BuildContext context, LostFoundItemEntity item) {
+    _runWithMapPaused(() {
+      return showDialog<void>(
+        context: context,
+        useRootNavigator: true,
+        barrierDismissible: true,
+        builder: (ctx) {
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Stack(
                   children: [
-                    Text(
-                      item.title,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    SizedBox(
+                      width: 420,
+                      height: 300,
+                      child: AppItemImage(
+                        imageUrl: item.imageUrl,
+                        category: item.category,
+                        width: 420,
+                        height: 300,
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        const Icon(Icons.place, size: 16, color: AppColors.error),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            '${item.type == ItemType.found ? "발견된 위치" : "잃어버린 위치"}: ${item.locationName}',
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                          ),
-                        ),
-                      ],
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      child: item.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(Icons.inventory_2_outlined, size: 16, color: AppColors.primary),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            '현재 보관처: ${item.displayCustodyInfo}',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
-                          ),
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: Colors.black.withValues(alpha: 0.6),
+                        child: IconButton(
+                          icon: const Icon(Icons.close, size: 16, color: Colors.white),
+                          padding: EdgeInsets.zero,
+                          onPressed: () => Navigator.of(ctx).pop(),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.directions, size: 16),
-                            label: const Text('카카오맵 길찾기'),
-                            onPressed: () async {
-                              final targetTitle = Uri.encodeComponent(item.title);
-                              final url = Uri.parse(
-                                'https://map.kakao.com/link/to/$targetTitle,${item.latitude},${item.longitude}',
-                              );
-                              if (await canLaunchUrl(url)) {
-                                await launchUrl(url, mode: LaunchMode.externalApplication);
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            icon: const Icon(Icons.handshake_rounded, size: 16),
-                            label: Text('등록자(${item.userName})와 즉시 매칭'),
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _showInstantOwnerFinderMatchDialog(context, ref, item);
-                            },
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(Icons.place, size: 16, color: AppColors.error),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '${item.type == ItemType.found ? "발견된 위치" : "잃어버린 위치"}: ${item.locationName}',
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Icon(Icons.inventory_2_outlined, size: 16, color: AppColors.primary),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '현재 보관처: ${item.displayCustodyInfo}',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.of(ctx).pop(),
+                              child: const Text('닫기'),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.directions, size: 16),
+                              label: const Text('길찾기'),
+                              onPressed: () async {
+                                final targetTitle = Uri.encodeComponent(item.title);
+                                final url = Uri.parse(
+                                  'https://map.kakao.com/link/to/$targetTitle,${item.latitude},${item.longitude}',
+                                );
+                                if (await canLaunchUrl(url)) {
+                                  await launchUrl(url, mode: LaunchMode.externalApplication);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            flex: 2,
+                            child: ElevatedButton.icon(
+                              icon: const Icon(Icons.handshake_rounded, size: 16),
+                              label: Text('등록자(${item.userName})와 즉시 매칭', maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onPressed: () {
+                                Navigator.of(ctx).pop();
+                                _showInstantOwnerFinderMatchDialog(context, ref, item);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    });
   }
 }

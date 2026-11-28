@@ -9,6 +9,7 @@ class KakaoMapView extends StatelessWidget {
   final double longitude;
   final List<LostFoundItemEntity> items;
   final Function(String itemId)? onMarkerTap;
+  final bool interactive;
 
   const KakaoMapView({
     super.key,
@@ -16,6 +17,7 @@ class KakaoMapView extends StatelessWidget {
     required this.longitude,
     required this.items,
     this.onMarkerTap,
+    this.interactive = true,
   });
 
   @override
@@ -25,6 +27,7 @@ class KakaoMapView extends StatelessWidget {
       longitude: longitude,
       items: items,
       onMarkerTap: onMarkerTap,
+      interactive: interactive,
     );
   }
 }

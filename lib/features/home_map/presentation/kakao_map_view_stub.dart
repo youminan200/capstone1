@@ -8,12 +8,14 @@ Widget buildKakaoMapView({
   required double longitude,
   required List<LostFoundItemEntity> items,
   Function(String itemId)? onMarkerTap,
+  bool interactive = true,
 }) {
   return _KakaoMapMobileView(
     latitude: latitude,
     longitude: longitude,
     items: items,
     onMarkerTap: onMarkerTap,
+    interactive: interactive,
   );
 }
 
@@ -22,12 +24,14 @@ class _KakaoMapMobileView extends StatefulWidget {
   final double longitude;
   final List<LostFoundItemEntity> items;
   final Function(String itemId)? onMarkerTap;
+  final bool interactive;
 
   const _KakaoMapMobileView({
     required this.latitude,
     required this.longitude,
     required this.items,
     this.onMarkerTap,
+    this.interactive = true,
   });
 
   @override
@@ -137,11 +141,14 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
       '</div>';
     }
 
+    var mapInitialized = false;
     function initMap() {
+      if (mapInitialized) return;
       if (!window.L) {
         setTimeout(initMap, 80);
         return;
       }
+      mapInitialized = true;
       var map = L.map('map', { center: [lat, lng], zoom: 14, zoomControl: false });
       var googleKrLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ko&gl=KR', { maxZoom: 20 }).addTo(map);
       googleKrLayer.on('tileerror', function () {
@@ -198,7 +205,10 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        WebViewWidget(controller: _controller),
+        IgnorePointer(
+          ignoring: !widget.interactive,
+          child: WebViewWidget(controller: _controller),
+        ),
         if (_isLoading)
           const Center(
             child: CircularProgressIndicator(),
