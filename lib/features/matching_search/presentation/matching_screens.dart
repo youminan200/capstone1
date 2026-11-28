@@ -8,6 +8,7 @@ import 'package:findy_app/core/network/api_service.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
+import 'package:findy_app/shared/widgets/v2_feature_widgets.dart';
 
 /// AI 분실/습득물 매칭 추천 화면
 class MatchingRecommendScreen extends ConsumerWidget {
@@ -414,8 +415,39 @@ class ItemDetailScreen extends ConsumerWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: AppButton(
-                  text: item.type == ItemType.found ? '수령 요청하기' : '습득 제보하기',
-                  onPressed: () => context.push('/claim/request/${item.id}'),
+                  text: item.type == ItemType.found
+                      ? '내 물건 찾음! (${item.userName}님 매칭)'
+                      : '습득 제보! (${item.userName}님 매칭)',
+                  onPressed: () {
+                    final currentUser = ref.read(currentUserProvider);
+                    final returnCode = '${100000 + (DateTime.now().millisecondsSinceEpoch % 900000)}';
+                    final newClaim = ClaimEntity(
+                      id: 'claim-${DateTime.now().millisecondsSinceEpoch}',
+                      itemId: item.id,
+                      itemTitle: item.title,
+                      requesterId: currentUser.id,
+                      requesterName: currentUser.name,
+                      keeperId: item.userId,
+                      reason: '상세 화면에서 주인/습득자 1:1 즉시 매칭 요청',
+                      secretFeatureAnswer: '실물 사진 및 보관 위치 확인 완료',
+                      status: ClaimStatus.approved,
+                      requestedAt: DateTime.now(),
+                      returnCode: returnCode,
+                    );
+                    ref.read(claimsProvider.notifier).addClaim(newClaim);
+                    ref.read(itemsProvider.notifier).updateItemStatus(item.id, ItemStatus.matching);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        backgroundColor: const Color(0xFF15803D),
+                        content: Text('🎉 ${item.userName}님과 1:1 매칭 완료! (반환 코드: $returnCode) 안심채팅이 연결됩니다.'),
+                      ),
+                    );
+                    showSafeChatSheet(
+                      context,
+                      partnerName: item.userName,
+                      itemTitle: item.title,
+                    );
+                  },
                 ),
               ),
             ],

@@ -62,6 +62,22 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       }).toJS;
       window.setProperty('onGoogleMarkerClick'.toJS, callback);
       window.setProperty('onKakaoMarkerClick'.toJS, callback);
+
+      web.window.addEventListener(
+        'message',
+        ((web.Event event) {
+          try {
+            final msgEvent = event as web.MessageEvent;
+            final dataStr = msgEvent.data?.toString() ?? '';
+            if (dataStr.contains('markerTap')) {
+              final decoded = jsonDecode(dataStr);
+              if (decoded is Map && decoded['type'] == 'markerTap' && widget.onMarkerTap != null) {
+                widget.onMarkerTap!(decoded['id'].toString());
+              }
+            }
+          } catch (_) {}
+        }).toJS,
+      );
     } catch (e) {
       debugPrint('Marker click listener error: $e');
     }
@@ -94,6 +110,7 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
         'custody': item.custodyType.label,
         'loc': item.custodyLocation.isNotEmpty ? item.custodyLocation : item.locationName,
         'foundLoc': item.locationName,
+        'user': item.userName,
         'img': safeImg,
       };
     }).toList();

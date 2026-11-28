@@ -82,6 +82,7 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
                 'custody': item.custodyType.label,
                 'loc': item.custodyLocation.isNotEmpty ? item.custodyLocation : item.locationName,
                 'foundLoc': item.locationName,
+                'user': item.userName,
                 'img': (item.imageUrl != null &&
                         (item.imageUrl!.startsWith('http') || item.imageUrl!.startsWith('data:image')))
                     ? item.imageUrl!
@@ -184,22 +185,25 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
         var placeLabel = isLost ? '분실장소: ' + item.foundLoc : '발견장소: ' + item.foundLoc;
 
         var imgHtml = item.img
-          ? '<img src="' + item.img + '" style="width:46px;height:46px;border-radius:10px;object-fit:cover;border:1.5px solid #eee;flex-shrink:0;background:#f3f4f6;" onerror="this.style.display=\\'none\\'" />'
-          : '<div style="width:46px;height:46px;border-radius:10px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">📦</div>';
+          ? '<img src="' + item.img + '" style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:3px solid ' + bgColor + ';box-shadow:0 4px 10px rgba(0,0,0,0.28);flex-shrink:0;background:#f3f4f6;" onerror="this.style.display=\\'none\\'" />'
+          : '<div style="width:52px;height:52px;border-radius:50%;background:#f3f4f6;border:3px solid ' + bgColor + ';display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">📦</div>';
 
         var el = document.createElement('div');
         el.style.cursor = 'pointer';
         el.innerHTML =
-          '<div style="background:white;color:#1E1E24;padding:7px 10px;border-radius:16px;box-shadow:0 6px 16px rgba(0,0,0,0.28);border:2.5px solid ' + bgColor + ';display:flex;align-items:center;gap:9px;max-width:270px;">' +
-            imgHtml +
-            '<div style="display:flex;flex-direction:column;gap:2px;overflow:hidden;">' +
-              '<div style="display:flex;align-items:center;gap:4px;">' +
-                '<span style="background:' + bgColor + ';color:white;padding:2px 6px;border-radius:8px;font-size:10px;font-weight:bold;flex-shrink:0;">' + badgeText + '</span>' +
-                '<span style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + item.title + '</span>' +
+          '<div style="display:inline-flex;flex-direction:column;align-items:center;">' +
+            '<div style="background:white;color:#1E1E24;padding:6px 10px;border-radius:28px;box-shadow:0 6px 16px rgba(0,0,0,0.30);border:2.5px solid ' + bgColor + ';display:flex;align-items:center;gap:8px;max-width:255px;">' +
+              imgHtml +
+              '<div style="display:flex;flex-direction:column;gap:2px;overflow:hidden;">' +
+                '<div style="display:flex;align-items:center;gap:4px;">' +
+                  '<span style="background:' + bgColor + ';color:white;padding:1.5px 6px;border-radius:8px;font-size:9.5px;font-weight:bold;flex-shrink:0;">' + badgeText + '</span>' +
+                  '<span style="font-size:11.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + item.title + '</span>' +
+                '</div>' +
+                '<div style="font-size:10px;color:#374151;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📍 ' + placeLabel + '</div>' +
+                '<div style="font-size:9.5px;color:#673AB7;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🤝 등록자(' + (item.user || '습득자') + ') 터치 시 즉시 매칭</div>' +
               '</div>' +
-              '<div style="font-size:10.5px;color:#374151;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📍 ' + placeLabel + '</div>' +
-              '<div style="font-size:10px;color:' + bgColor + ';font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🛡️ ' + item.custody + ' (' + item.loc + ')</div>' +
             '</div>' +
+            '<div style="width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-top:10px solid ' + bgColor + ';margin-top:-1px;"></div>' +
           '</div>';
 
         el.onclick = function () {
