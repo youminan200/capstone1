@@ -42,6 +42,10 @@
       { id: 'item-dj-2', title: '브라운 가죽 지갑', lat: 36.3635, lng: 127.3458, type: 'lost', custody: '분실 위치 파악/추적중', loc: '유성지구대 확인중', foundLoc: '유성구 궁동 충남대 정문', user: '민경훈', img: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=300&q=80' },
       { id: 'item-seoul-1', title: '아이패드 에어 5세대', lat: 37.4981, lng: 127.0273, type: 'found', custody: '유실물 보관센터', loc: '강남역 10번출구 스마트 보관함', foundLoc: '강남역 10번출구 앞', user: '강남보관지기', img: 'https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0?auto=format&fit=crop&w=300&q=80' },
       { id: 'item-busan-1', title: '블랙 가죽 카드지갑', lat: 35.1574, lng: 129.0585, type: 'found', custody: '유실물 보관센터', loc: '서면역 유실물 보관함', foundLoc: '부산 서면역 롯데백화점 방면', user: '부산시민', img: 'https://images.unsplash.com/photo-1627123424574-724758594e93?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-jeonbuk-1', title: '전주 한옥마을 필름카메라', lat: 35.8152, lng: 127.1531, type: 'found', custody: '유실물 보관센터', loc: '전주 한옥마을 스마트 보관함', foundLoc: '전북 전주시 한옥마을 앞', user: '전주안내원', img: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-gyeongbuk-1', title: '안동역 에어팟 3세대', lat: 36.5689, lng: 128.7301, type: 'found', custody: '경찰서·지구대', loc: '안동역·중앙지구대 보관함', foundLoc: '경북 안동시 안동역 KTX 광장', user: '안동지기', img: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-gangwon-1', title: '원주역 블루투스 키보드', lat: 37.3428, lng: 127.9209, type: 'found', custody: '유실물 보관센터', loc: '원주역 KTX 스마트 보관함', foundLoc: '강원 원주시 원주역 맞이방', user: '원주도우미', img: 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-chungbuk-1', title: '제천역 텀블러·보조배터리', lat: 37.1331, lng: 128.1914, type: 'found', custody: '유실물 보관센터', loc: '제천역 KTX 유실물 보관함', foundLoc: '충북 제천시 제천역 광장', user: '제천역지기', img: 'https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=300&q=80' },
       { id: 'item-jeju-1', title: '여권 커버 & 크로스백', lat: 33.5061, lng: 126.4935, type: 'found', custody: '유실물 보관센터', loc: '제주공항 유실물센터 보관함', foundLoc: '제주국제공항 1층 도착장', user: '제주공항안내', img: 'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?auto=format&fit=crop&w=300&q=80' }
     ];
 
@@ -51,7 +55,26 @@
       { id: 'locker-dj-2', name: '탄방역 4번출구 Findy 스마트 보관함', lat: 36.3458, lng: 127.3834, emoji: '🔐', color: '#0284C7' },
       { id: 'locker-busan-1', name: '서면역 1·2호선 유실물 보관함', lat: 35.1578, lng: 129.0591, emoji: '🏛️', color: '#7C3AED' },
       { id: 'locker-daegu-1', name: '동성로 반월당역 유실물 보관함', lat: 35.8648, lng: 128.5933, emoji: '🏛️', color: '#7C3AED' },
+      { id: 'locker-jeonbuk-1', name: '전주 한옥마을·전주역 스마트 보관함', lat: 35.8147, lng: 127.1526, emoji: '🔐', color: '#0284C7' },
+      { id: 'locker-gyeongbuk-2', name: '안동역·중앙지구대 유실물 보관함', lat: 36.5684, lng: 128.7294, emoji: '🚓', color: '#15803D' },
+      { id: 'locker-gyeongbuk-6', name: '구미역 스마트 무인보관함', lat: 36.1195, lng: 128.3446, emoji: '🔐', color: '#0284C7' },
+      { id: 'locker-gangwon-3', name: '원주역 KTX 스마트 보관함', lat: 37.3422, lng: 127.9202, emoji: '🔐', color: '#0284C7' },
+      { id: 'locker-chungbuk-2', name: '제천역 KTX 유실물 보관함', lat: 37.1326, lng: 128.1909, emoji: '🏛️', color: '#7C3AED' },
       { id: 'locker-jeju-1', name: '제주국제공항 유실물센터 보관함', lat: 33.5066, lng: 126.4929, emoji: '🏛️', color: '#7C3AED' }
+    ];
+
+    var koreaRegionHubs = [
+      { name: '서울권', lat: 37.5400, lng: 126.9900 },
+      { name: '경기/인천', lat: 37.3800, lng: 126.7800 },
+      { name: '강원(원주·동해·삼척·태백)', lat: 37.5500, lng: 128.4500 },
+      { name: '충북(청주·제천)', lat: 36.9200, lng: 127.8800 },
+      { name: '대전/세종', lat: 36.3800, lng: 127.3500 },
+      { name: '충남(천안·아산)', lat: 36.6500, lng: 126.9000 },
+      { name: '전북(전주·군산·익산·정읍)', lat: 35.7800, lng: 127.0500 },
+      { name: '광주/전남', lat: 35.0200, lng: 126.9500 },
+      { name: '경북(안동·영주·구미·포항·울진)', lat: 36.4500, lng: 128.7000 },
+      { name: '대구/경남/부산', lat: 35.4000, lng: 128.8500 },
+      { name: '제주도', lat: 33.4996, lng: 126.5312 }
     ];
 
     function getParam(name, def) {
@@ -150,12 +173,25 @@
       L.marker([lat, lng], { icon: userIcon, zIndexOffset: 2000 }).addTo(lmap);
 
       var detailLayer = L.layerGroup().addTo(lmap);
+      var overviewLayer = L.layerGroup().addTo(lmap);
       function updateZoomVisibility() {
         var z = lmap.getZoom();
         var hintBanner = document.getElementById('zoom-hint-banner');
         detailLayer.clearLayers();
+        overviewLayer.clearLayers();
         if (z < DETAIL_MIN_ZOOM) {
           if (hintBanner) hintBanner.style.display = 'inline-flex';
+          koreaRegionHubs.forEach(function (hub) {
+            var hIcon = L.divIcon({
+              className: 'region-hub-marker',
+              html: '<div style="background:rgba(103,58,183,0.94);color:#FFF;padding:5px 10px;border-radius:18px;border:2px solid #FFF;font-size:11px;font-weight:800;white-space:nowrap;cursor:pointer;">📍 ' + hub.name + '</div>',
+              iconSize: [180, 30],
+              iconAnchor: [90, 15]
+            });
+            var hm = L.marker([hub.lat, hub.lng], { icon: hIcon, zIndexOffset: 1800 });
+            hm.on('click', function () { lmap.flyTo([hub.lat, hub.lng], 14, { duration: 0.6 }); });
+            hm.addTo(overviewLayer);
+          });
           return;
         }
         if (hintBanner) hintBanner.style.display = 'none';

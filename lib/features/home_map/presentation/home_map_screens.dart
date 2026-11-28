@@ -546,6 +546,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
   final TextEditingController _regionSearchCtrl = TextEditingController();
   bool _isSearchingRegion = false;
   int _mapInitialZoom = 14;
+  String _selectedProvinceCode = 'ALL';
 
   @override
   void dispose() {
@@ -553,21 +554,56 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
     super.dispose();
   }
 
+  void _selectProvince(ProvinceRegionGroup group) {
+    ref.read(currentLocationProvider.notifier).setManualLocation(group.center);
+    setState(() {
+      _selectedProvinceCode = group.code;
+      _focusedItem = null;
+      _isPreviewCardDismissed = false;
+      _mapInitialZoom = group.code == 'ALL' ? 7 : 13;
+    });
+  }
+
+  void _selectSubRegion(String provinceCode, LocationData loc) {
+    ref.read(currentLocationProvider.notifier).setManualLocation(loc);
+    setState(() {
+      _selectedProvinceCode = provinceCode;
+      _focusedItem = null;
+      _isPreviewCardDismissed = false;
+      _mapInitialZoom = 14;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF0284C7),
+        content: Text('📍 ${loc.addressName} GPS로 이동했습니다. 주변 분실물·보관함을 확인하세요.'),
+      ),
+    );
+  }
+
   Future<void> _handleRegionSearch() async {
     final query = _regionSearchCtrl.text.trim();
     if (query.isEmpty || _isSearchingRegion) return;
+    if (query.contains('전지역') || query.contains('전국') || query.contains('대한민국')) {
+      _selectProvince(LocationService.provinceGroups.first);
+      FocusScope.of(context).unfocus();
+      return;
+    }
     setState(() => _isSearchingRegion = true);
     try {
       final result = await LocationService.searchLocationByQuery(query);
       if (!mounted) return;
       if (result == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('"$query" 지역을 찾지 못했습니다. (예: 강남역, 해운대, 서울 홍대, 대구 동성로)')),
+          SnackBar(content: Text('"$query" 지역을 찾지 못했습니다. (예: 전지역, 전북, 전주, 안동, 영주, 원주, 제천, 구미)')),
         );
         return;
       }
+      final matchedCode = LocationService.findProvinceCode(query) != 'ALL'
+          ? LocationService.findProvinceCode(query)
+          : LocationService.findProvinceCode(result.addressName);
       ref.read(currentLocationProvider.notifier).setManualLocation(result);
       setState(() {
+        _selectedProvinceCode = matchedCode;
         _focusedItem = null;
         _isPreviewCardDismissed = false;
         _mapInitialZoom = 14;
@@ -768,7 +804,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                // 전국 지역·역·동네 검색 바 (해당 지역 GPS 스냅)
+                // 1순위 시·도 / 2순위 지역·역·동네 검색 바 (해당 지역 GPS 스냅)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
@@ -791,7 +827,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(vertical: 6),
                             border: InputBorder.none,
-                            hintText: '전국 지역 검색 (예: 강남역, 홍대, 해운대, 부산, 대구, 제주)',
+                            hintText: '1순위 시·도 / 2순위 지역 검색 (예: 전지역, 전북, 안동, 영주, 원주, 제천, 구미)',
                             hintStyle: TextStyle(fontSize: 12, color: Colors.black45),
                           ),
                         ),
@@ -823,6 +859,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                         onPressed: () {
                           ref.read(currentLocationProvider.notifier).refreshLocation();
                           setState(() {
+                            _selectedProvinceCode = 'ALL';
                             _focusedItem = null;
                             _mapInitialZoom = 14;
                           });
@@ -836,20 +873,113 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                           minimumSize: const Size(0, 32),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: () {
-                          ref.read(currentLocationProvider.notifier).setManualLocation(
-                                LocationService.koreaCenterLocation,
-                              );
-                          setState(() {
-                            _focusedItem = null;
-                            _mapInitialZoom = 7;
-                          });
-                        },
-                        child: const Text('🇰🇷 전국', style: TextStyle(fontSize: 11)),
+                        onPressed: () => _selectProvince(LocationService.provinceGroups.first),
+                        child: const Text('🇰🇷 전지역', style: TextStyle(fontSize: 11)),
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 6),
+                // 1순위: 전지역 및 17개 시·도 선택 바
+                SizedBox(
+                  height: 34,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: LocationService.provinceGroups.length + 1,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (context, idx) {
+                      if (idx == 0) {
+                        return Container(
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F172A),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Text(
+                            '1순위',
+                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
+                          ),
+                        );
+                      }
+                      final group = LocationService.provinceGroups[idx - 1];
+                      final isSelected = _selectedProvinceCode == group.code;
+                      return ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        label: Text(
+                          group.code == 'ALL' ? group.label : group.shortLabel,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                            color: isSelected ? Colors.white : AppColors.textPrimary,
+                          ),
+                        ),
+                        selected: isSelected,
+                        selectedColor: const Color(0xFF0284C7),
+                        backgroundColor: Colors.white.withValues(alpha: 0.95),
+                        onSelected: (_) => _selectProvince(group),
+                      );
+                    },
+                  ),
+                ),
+                // 2순위: 선택된 시·도의 주변 지역(시·군·구/주요 역) 바
+                if (_selectedProvinceCode != 'ALL') ...[
+                  const SizedBox(height: 6),
+                  Builder(builder: (context) {
+                    final activeGroup = LocationService.getProvinceGroup(_selectedProvinceCode);
+                    final subs = activeGroup.subRegions;
+                    return SizedBox(
+                      height: 34,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: subs.length + 1,
+                        separatorBuilder: (_, __) => const SizedBox(width: 6),
+                        itemBuilder: (context, idx) {
+                          if (idx == 0) {
+                            return Container(
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '2순위 ${activeGroup.shortLabel}',
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
+                              ),
+                            );
+                          }
+                          final sub = subs[idx - 1];
+                          final parts = sub.addressName.split(' ');
+                          final shortCity = parts.length >= 2 ? parts[1] : sub.addressName;
+                          final isSelected = myLocation.addressName == sub.addressName;
+                          return ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            backgroundColor: isSelected
+                                ? AppColors.primary
+                                : Colors.white.withValues(alpha: 0.95),
+                            avatar: Icon(
+                              Icons.place,
+                              size: 13,
+                              color: isSelected ? Colors.white : const Color(0xFF0284C7),
+                            ),
+                            label: Text(
+                              shortCity,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                color: isSelected ? Colors.white : AppColors.textPrimary,
+                              ),
+                            ),
+                            onPressed: () => _selectSubRegion(activeGroup.code, sub),
+                          );
+                        },
+                      ),
+                    );
+                  }),
+                ],
                 const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -1371,129 +1501,190 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
         ),
         builder: (ctx) {
           final textCtrl = TextEditingController(text: currentLoc.addressName);
-          return Padding(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 20,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('내 실제 위치 설정', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(ctx).pop()),
-                  ],
+          var sheetProvinceCode = _selectedProvinceCode == 'ALL'
+              ? (LocationService.findProvinceCode(currentLoc.addressName) == 'ALL'
+                  ? '전북'
+                  : LocationService.findProvinceCode(currentLoc.addressName))
+              : _selectedProvinceCode;
+          return StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final activeGroup = LocationService.getProvinceGroup(sheetProvinceCode);
+              return Padding(
+                padding: EdgeInsets.only(
+                  left: 20,
+                  right: 20,
+                  top: 20,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
                 ),
-              const SizedBox(height: 12),
-              const Text('현재 계신 실제 주소나 동/역 이름을 직접 입력하거나 아래 주요 지역을 선택하세요:', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: textCtrl,
-                      decoration: InputDecoration(
-                        hintText: '예: 서울시 마포구 연남동, 대전 유성구 등',
-                        prefixIcon: const Icon(Icons.edit_location_alt, color: AppColors.primary),
-                        filled: true,
-                        fillColor: const Color(0xFFF9FAFB),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('내 실제 위치 · 지역 선택', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                          IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(ctx).pop()),
+                        ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    ),
-                    onPressed: () async {
-                      final customName = textCtrl.text.trim();
-                      if (customName.isNotEmpty) {
-                        final searched = await LocationService.searchLocationByQuery(customName);
-                        final nextLoc = searched ??
-                            LocationData(
-                              latitude: currentLoc.latitude,
-                              longitude: currentLoc.longitude,
-                              addressName: customName,
-                            );
-                        ref.read(currentLocationProvider.notifier).setManualLocation(nextLoc);
-                        if (mounted) {
-                          setState(() {
-                            _focusedItem = null;
-                            _mapInitialZoom = 14;
-                          });
-                        }
-                        if (ctx.mounted) {
-                          Navigator.pop(ctx);
-                        }
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('내 위치가 "${nextLoc.addressName}"(으)로 적용되었습니다.')),
+                      const SizedBox(height: 8),
+                      const Text(
+                        '1순위(전지역 / 시·도)를 먼저 선택하고 2순위(주변 시·군·구)를 선택하거나 직접 입력하세요:',
+                        style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: textCtrl,
+                              decoration: InputDecoration(
+                                hintText: '예: 전라북도 익산시, 경북 안동, 강원 원주, 충북 제천',
+                                prefixIcon: const Icon(Icons.edit_location_alt, color: AppColors.primary),
+                                filled: true,
+                                fillColor: const Color(0xFFF9FAFB),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                            ),
+                            onPressed: () async {
+                              final customName = textCtrl.text.trim();
+                              if (customName.isNotEmpty) {
+                                final searched = await LocationService.searchLocationByQuery(customName);
+                                final nextLoc = searched ??
+                                    LocationData(
+                                      latitude: currentLoc.latitude,
+                                      longitude: currentLoc.longitude,
+                                      addressName: customName,
+                                    );
+                                final nextCode = LocationService.findProvinceCode(customName) != 'ALL'
+                                    ? LocationService.findProvinceCode(customName)
+                                    : LocationService.findProvinceCode(nextLoc.addressName);
+                                ref.read(currentLocationProvider.notifier).setManualLocation(nextLoc);
+                                if (mounted) {
+                                  setState(() {
+                                    _selectedProvinceCode = nextCode;
+                                    _focusedItem = null;
+                                    _mapInitialZoom = nextCode == 'ALL' &&
+                                            (customName.contains('전지역') || customName.contains('전국'))
+                                        ? 7
+                                        : 14;
+                                  });
+                                }
+                                if (ctx.mounted) {
+                                  Navigator.pop(ctx);
+                                }
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('내 위치가 "${nextLoc.addressName}"(으)로 적용되었습니다.')),
+                                  );
+                                }
+                              }
+                            },
+                            child: const Text('적용'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const Text('1순위 · 전지역 / 시·도 선택', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: LocationService.provinceGroups.map((group) {
+                          final isSelected = sheetProvinceCode == group.code ||
+                              (group.code == 'ALL' && _selectedProvinceCode == 'ALL');
+                          return ChoiceChip(
+                            label: Text(group.code == 'ALL' ? group.label : group.shortLabel),
+                            selected: isSelected,
+                            selectedColor: const Color(0xFF0284C7),
+                            labelStyle: TextStyle(
+                              fontSize: 12,
+                              color: isSelected ? Colors.white : AppColors.textPrimary,
+                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            ),
+                            onSelected: (_) {
+                              if (group.code == 'ALL') {
+                                Navigator.pop(ctx);
+                                _selectProvince(group);
+                              } else {
+                                setSheetState(() => sheetProvinceCode = group.code);
+                              }
+                            },
                           );
-                        }
-                      }
-                    },
-                    child: const Text('적용'),
+                        }).toList(),
+                      ),
+                      if (activeGroup.subRegions.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '2순위 · ${activeGroup.label} 주변 지역',
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _selectProvince(activeGroup);
+                              },
+                              child: Text('${activeGroup.shortLabel} 전체 보기'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: activeGroup.subRegions.map((sub) {
+                            final isSelected = currentLoc.addressName == sub.addressName;
+                            return ActionChip(
+                              avatar: Icon(Icons.place, size: 14, color: isSelected ? Colors.white : AppColors.primary),
+                              label: Text(sub.addressName.replaceFirst('${activeGroup.shortLabel} ', '')),
+                              backgroundColor: isSelected ? AppColors.primary : Colors.white,
+                              labelStyle: TextStyle(
+                                fontSize: 12,
+                                color: isSelected ? Colors.white : AppColors.textPrimary,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                              ),
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _selectSubRegion(activeGroup.code, sub);
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.my_location),
+                        label: const Text('기기 실제 GPS로 자동 감지 재시도'),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 46)),
+                        onPressed: () async {
+                          Navigator.of(ctx).pop();
+                          await ref.read(currentLocationProvider.notifier).refreshLocation();
+                          if (mounted) {
+                            setState(() {
+                              _selectedProvinceCode = 'ALL';
+                              _focusedItem = null;
+                              _mapInitialZoom = 14;
+                            });
+                          }
+                        },
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text('빠른 지역 프리셋 선택', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: LocationService.popularPresets.map((preset) {
-                  final isSelected = currentLoc.addressName == preset.addressName;
-                  return ActionChip(
-                    avatar: Icon(Icons.place, size: 14, color: isSelected ? Colors.white : AppColors.primary),
-                    label: Text(preset.addressName.split(' ').take(2).join(' ')),
-                    backgroundColor: isSelected ? AppColors.primary : Colors.white,
-                    labelStyle: TextStyle(
-                      color: isSelected ? Colors.white : AppColors.textPrimary,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    ),
-                    onPressed: () {
-                      ref.read(currentLocationProvider.notifier).setManualLocation(preset);
-                      setState(() {
-                        _focusedItem = null;
-                        _mapInitialZoom = 14;
-                      });
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('내 위치가 "${preset.addressName}"(으)로 즉시 변경되었습니다.')),
-                      );
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.my_location),
-                  label: const Text('기기 실제 GPS로 자동 감지 재시도'),
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 46)),
-                  onPressed: () async {
-                    Navigator.of(ctx).pop();
-                    await ref.read(currentLocationProvider.notifier).refreshLocation();
-                    if (mounted) {
-                      setState(() {
-                        _focusedItem = null;
-                        _mapInitialZoom = 14;
-                      });
-                    }
-                  },
                 ),
-              ],
-            ),
-            ),
+              );
+            },
           );
         },
       );

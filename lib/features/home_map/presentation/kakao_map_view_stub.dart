@@ -96,7 +96,7 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
   void _loadMap() {
     final markersJson = jsonEncode(
       widget.items
-          .take(60)
+          .take(100)
           .map((item) => {
                 'id': item.id,
                 'title': item.title,
@@ -190,13 +190,22 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
     var DETAIL_MIN_ZOOM = 13;
 
     var koreaRegionHubs = [
-      { name: '서울권', lat: 37.5400, lng: 126.9900 },
-      { name: '경기/인천', lat: 37.3900, lng: 126.8600 },
-      { name: '대전/세종', lat: 36.3600, lng: 127.3600 },
-      { name: '부산권', lat: 35.1600, lng: 129.0800 },
-      { name: '대구/경북', lat: 35.8700, lng: 128.6000 },
-      { name: '광주/전라', lat: 35.1500, lng: 126.8500 },
-      { name: '제주도', lat: 33.4996, lng: 126.5312 }
+      { name: '서울권', lat: 37.5400, lng: 126.9900, r: 0.25 },
+      { name: '경기/인천', lat: 37.3800, lng: 126.7800, r: 0.35 },
+      { name: '강원 영서(원주·춘천)', lat: 37.6000, lng: 127.8200, r: 0.42 },
+      { name: '강원 영동(강릉·동해·삼척·태백)', lat: 37.4500, lng: 129.0200, r: 0.42 },
+      { name: '충북(청주·충주·제천)', lat: 36.9200, lng: 127.8800, r: 0.42 },
+      { name: '대전/세종', lat: 36.3800, lng: 127.3500, r: 0.28 },
+      { name: '충남(천안·아산·공주)', lat: 36.6500, lng: 126.9000, r: 0.42 },
+      { name: '전북(전주·군산·익산·정읍·남원)', lat: 35.7800, lng: 127.0500, r: 0.45 },
+      { name: '광주/전남', lat: 35.0200, lng: 126.9500, r: 0.48 },
+      { name: '경북 북부(안동·영주·문경·울진)', lat: 36.6800, lng: 128.7800, r: 0.48 },
+      { name: '경북 서부(구미·김천·상주·칠곡)', lat: 36.1800, lng: 128.2800, r: 0.35 },
+      { name: '경북 동해안(포항·영덕·경주)', lat: 36.1200, lng: 129.3200, r: 0.38 },
+      { name: '대구권', lat: 35.8650, lng: 128.6000, r: 0.25 },
+      { name: '울산/부산', lat: 35.2800, lng: 129.1500, r: 0.35 },
+      { name: '경남(창원·진주·김해)', lat: 35.2000, lng: 128.5500, r: 0.45 },
+      { name: '제주도', lat: 33.4996, lng: 126.5312, r: 0.45 }
     ];
 
     function buildMarkerCardHtml(item) {
@@ -345,13 +354,18 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
     _controller.loadHtmlString(htmlContent);
   }
 
+  String _lockersSignature(List<StorageLockerEntity> list) {
+    if (list.isEmpty) return '';
+    return '${list.length}:${list.first.id}:${list.last.id}';
+  }
+
   @override
   void didUpdateWidget(covariant _KakaoMapMobileView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.latitude != widget.latitude ||
         oldWidget.longitude != widget.longitude ||
         oldWidget.items != widget.items ||
-        oldWidget.lockers.length != widget.lockers.length ||
+        _lockersSignature(oldWidget.lockers) != _lockersSignature(widget.lockers) ||
         oldWidget.mapProvider != widget.mapProvider ||
         oldWidget.initialZoom != widget.initialZoom) {
       _loadMap();
