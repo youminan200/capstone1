@@ -9,25 +9,49 @@
   <style>
     html, body, #map { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #e8eef5; font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif; }
     .leaflet-div-icon { background: transparent !important; border: none !important; }
+    #zoom-hint-banner {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2500;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.93);
+      color: #FFFFFF;
+      padding: 9px 14px;
+      border-radius: 22px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+      border: 1.5px solid #38BDF8;
+      white-space: nowrap;
+      font-size: 12px;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
   <div id="map"></div>
+  <div id="zoom-hint-banner">
+    <span>🔍 지도를 확대(Zoom 13+)하면 분실물 사진 위치와 주변 보관함 아이콘이 표시됩니다</span>
+  </div>
   <script>
+    var DETAIL_MIN_ZOOM = 13;
     var defaultMarkers = [
       { id: 'item-dj-1', title: '무선 버즈 프로', lat: 36.3522, lng: 127.3782, type: 'found', custody: '습득자 직접 보관', loc: '둔산동 갤러리아 앞', foundLoc: '둔산동 타임월드 앞', user: '대전시민', img: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=300&q=80' },
       { id: 'item-dj-2', title: '브라운 가죽 지갑', lat: 36.3635, lng: 127.3458, type: 'lost', custody: '분실 위치 파악/추적중', loc: '유성지구대 확인중', foundLoc: '유성구 궁동 충남대 정문', user: '민경훈', img: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=300&q=80' },
-      { id: 'item-dj-3', title: '블루투스 키보드', lat: 36.3504, lng: 127.3845, type: 'found', custody: '분실물 보관센터', loc: '시청역 역무실 보관함', foundLoc: '시청역 3번 출구', user: '둔산지킴이', img: 'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=300&q=80' },
-      { id: 'item-dj-4', title: '아이폰 15 프로', lat: 36.3581, lng: 127.3812, type: 'lost', custody: '경찰서/지구대 인계', loc: '둔산지구대 분실신고', foundLoc: '정부청사역 2번 출구', user: '김지훈', img: 'https://images.unsplash.com/photo-1512054502232-10a0a035d672?auto=format&fit=crop&w=300&q=80' },
-      { id: 'item-dj-5', title: '에어팟 프로 2세대', lat: 36.3452, lng: 127.3849, type: 'lost', custody: '분실 위치 파악/추적중', loc: '탄방역 유실물센터 확인중', foundLoc: '탄방역 4번 출구 인근', user: '박소연', img: 'https://images.unsplash.com/photo-1606220588913-b3aacb4d2f46?auto=format&fit=crop&w=300&q=80' }
+      { id: 'item-seoul-1', title: '아이패드 에어 5세대', lat: 37.4981, lng: 127.0273, type: 'found', custody: '유실물 보관센터', loc: '강남역 10번출구 스마트 보관함', foundLoc: '강남역 10번출구 앞', user: '강남보관지기', img: 'https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-busan-1', title: '블랙 가죽 카드지갑', lat: 35.1574, lng: 129.0585, type: 'found', custody: '유실물 보관센터', loc: '서면역 유실물 보관함', foundLoc: '부산 서면역 롯데백화점 방면', user: '부산시민', img: 'https://images.unsplash.com/photo-1627123424574-724758594e93?auto=format&fit=crop&w=300&q=80' },
+      { id: 'item-jeju-1', title: '여권 커버 & 크로스백', lat: 33.5061, lng: 126.4935, type: 'found', custody: '유실물 보관센터', loc: '제주공항 유실물센터 보관함', foundLoc: '제주국제공항 1층 도착장', user: '제주공항안내', img: 'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?auto=format&fit=crop&w=300&q=80' }
     ];
 
     var defaultLockers = [
+      { id: 'locker-seoul-1', name: '강남역 10번출구 스마트 보관함', lat: 37.4986, lng: 127.0268, emoji: '🔐', color: '#0284C7' },
       { id: 'locker-dj-1', name: '시청역 1호선 유실물 보관함', lat: 36.3510, lng: 127.3862, emoji: '🏛️', color: '#7C3AED' },
       { id: 'locker-dj-2', name: '탄방역 4번출구 Findy 스마트 보관함', lat: 36.3458, lng: 127.3834, emoji: '🔐', color: '#0284C7' },
-      { id: 'locker-dj-3', name: '둔산지구대 분실물 안심 보관함', lat: 36.3568, lng: 127.3796, emoji: '🚓', color: '#15803D' },
-      { id: 'locker-dj-4', name: '타임월드 앞 Findy 스마트 무인보관함', lat: 36.3529, lng: 127.3770, emoji: '🔐', color: '#0284C7' },
-      { id: 'locker-dj-5', name: '충남대 정문·유성지구대 안심 보관함', lat: 36.3627, lng: 127.3472, emoji: '🚓', color: '#15803D' }
+      { id: 'locker-busan-1', name: '서면역 1·2호선 유실물 보관함', lat: 35.1578, lng: 129.0591, emoji: '🏛️', color: '#7C3AED' },
+      { id: 'locker-daegu-1', name: '동성로 반월당역 유실물 보관함', lat: 35.8648, lng: 128.5933, emoji: '🏛️', color: '#7C3AED' },
+      { id: 'locker-jeju-1', name: '제주국제공항 유실물센터 보관함', lat: 33.5066, lng: 126.4929, emoji: '🏛️', color: '#7C3AED' }
     ];
 
     function getParam(name, def) {
@@ -119,35 +143,52 @@
 
       var userIcon = L.divIcon({
         className: 'u-icon',
-        html: '<div style="background:#2979FF;color:white;padding:6px 12px;border-radius:20px;font-size:11.5px;font-weight:900;box-shadow:0 4px 12px rgba(41,121,255,0.55);display:inline-flex;align-items:center;gap:6px;border:2.5px solid white;white-space:nowrap;"><span style="display:inline-block;width:9px;height:9px;background:#fff;border-radius:50%;"></span>내 현재 위치</div>',
-        iconSize: [120, 32],
-        iconAnchor: [60, 16]
+        html: '<div style="background:#2979FF;color:white;padding:6px 12px;border-radius:20px;font-size:11.5px;font-weight:900;box-shadow:0 4px 12px rgba(41,121,255,0.55);display:inline-flex;align-items:center;gap:6px;border:2.5px solid white;white-space:nowrap;"><span style="display:inline-block;width:9px;height:9px;background:#fff;border-radius:50%;"></span>기준 GPS 위치</div>',
+        iconSize: [130, 32],
+        iconAnchor: [65, 16]
       });
       L.marker([lat, lng], { icon: userIcon, zIndexOffset: 2000 }).addTo(lmap);
 
-      defaultLockers.forEach(function (locker) {
-        var lIcon = L.divIcon({
-          className: 'locker-pin-marker',
-          html: buildLockerIconHtml(locker),
-          iconSize: [180, 74],
-          iconAnchor: [90, 72]
+      var detailLayer = L.layerGroup().addTo(lmap);
+      function updateZoomVisibility() {
+        var z = lmap.getZoom();
+        var hintBanner = document.getElementById('zoom-hint-banner');
+        detailLayer.clearLayers();
+        if (z < DETAIL_MIN_ZOOM) {
+          if (hintBanner) hintBanner.style.display = 'inline-flex';
+          return;
+        }
+        if (hintBanner) hintBanner.style.display = 'none';
+        var bounds = lmap.getBounds().pad(0.8);
+        defaultLockers.forEach(function (locker) {
+          if (!bounds.contains([locker.lat, locker.lng])) return;
+          var lIcon = L.divIcon({
+            className: 'locker-pin-marker',
+            html: buildLockerIconHtml(locker),
+            iconSize: [180, 74],
+            iconAnchor: [90, 72]
+          });
+          L.marker([locker.lat, locker.lng], { icon: lIcon, zIndexOffset: 1500 }).addTo(detailLayer);
         });
-        L.marker([locker.lat, locker.lng], { icon: lIcon, zIndexOffset: 1500 }).addTo(lmap);
-      });
+        markers.forEach(function (item) {
+          if (!bounds.contains([item.lat, item.lng])) return;
+          var icon = L.divIcon({
+            className: 'item-photo-icon',
+            html: buildMarkerCardHtml(item),
+            iconSize: [245, 76],
+            iconAnchor: [122, 74]
+          });
+          var m = L.marker([item.lat, item.lng], { icon: icon, zIndexOffset: item.type === 'lost' ? 1200 : 1000 });
+          m.on('click', function () {
+            lmap.flyTo([item.lat, item.lng], 15, { duration: 0.45 });
+            notifyTap(item.id);
+          });
+          m.addTo(detailLayer);
+        });
+      }
 
-      markers.forEach(function (item) {
-        var icon = L.divIcon({
-          className: 'item-photo-icon',
-          html: buildMarkerCardHtml(item),
-          iconSize: [245, 76],
-          iconAnchor: [122, 74]
-        });
-        var m = L.marker([item.lat, item.lng], { icon: icon, zIndexOffset: item.type === 'lost' ? 1200 : 1000 }).addTo(lmap);
-        m.on('click', function () {
-          lmap.flyTo([item.lat, item.lng], 15, { duration: 0.45 });
-          notifyTap(item.id);
-        });
-      });
+      lmap.on('zoomend moveend', updateZoomVisibility);
+      updateZoomVisibility();
       setTimeout(function () { lmap.invalidateSize(); }, 150);
     }
 

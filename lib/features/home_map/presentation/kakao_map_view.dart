@@ -14,6 +14,7 @@ class KakaoMapView extends StatelessWidget {
   final Function(String lockerId)? onLockerTap;
   final bool interactive;
   final String mapProvider; // 'kakao' | 'google'
+  final int initialZoom;
 
   const KakaoMapView({
     super.key,
@@ -25,6 +26,7 @@ class KakaoMapView extends StatelessWidget {
     this.onLockerTap,
     this.interactive = true,
     this.mapProvider = 'kakao',
+    this.initialZoom = 14,
   });
 
   @override
@@ -38,6 +40,7 @@ class KakaoMapView extends StatelessWidget {
       onLockerTap: onLockerTap,
       interactive: interactive,
       mapProvider: mapProvider,
+      initialZoom: initialZoom,
     );
   }
 }

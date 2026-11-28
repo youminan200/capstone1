@@ -5,7 +5,12 @@ import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 
 /// 1. 1:1 익명 안심 채팅 & 안심 만남 장소(지구대/역무실) 약속 바텀시트
-Future<void> showSafeChatSheet(BuildContext context, {required String partnerName, required String itemTitle}) {
+Future<void> showSafeChatSheet(
+  BuildContext context, {
+  required String partnerName,
+  required String itemTitle,
+  List<String>? customSafeZones,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
@@ -15,15 +20,24 @@ Future<void> showSafeChatSheet(BuildContext context, {required String partnerNam
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
     ),
-    builder: (ctx) => _SafeChatModal(partnerName: partnerName, itemTitle: itemTitle),
+    builder: (ctx) => _SafeChatModal(
+      partnerName: partnerName,
+      itemTitle: itemTitle,
+      customSafeZones: customSafeZones,
+    ),
   );
 }
 
 class _SafeChatModal extends StatefulWidget {
   final String partnerName;
   final String itemTitle;
+  final List<String>? customSafeZones;
 
-  const _SafeChatModal({required this.partnerName, required this.itemTitle});
+  const _SafeChatModal({
+    required this.partnerName,
+    required this.itemTitle,
+    this.customSafeZones,
+  });
 
   @override
   State<_SafeChatModal> createState() => _SafeChatModalState();
@@ -31,21 +45,25 @@ class _SafeChatModal extends StatefulWidget {
 
 class _SafeChatModalState extends State<_SafeChatModal> {
   final TextEditingController _msgCtrl = TextEditingController();
-  String _selectedSafeZone = '둔산지구대 (24시간 CCTV 안심구역)';
+  late String _selectedSafeZone;
   bool _appointmentConfirmed = false;
 
-  final List<String> _safeZones = [
-    '둔산지구대 (24시간 CCTV 안심구역)',
-    '대전시청역 1호선 역무실 앞',
-    '유성온천역 고객안내센터 앞',
-    '타임월드 1층 안내데스크 앞',
-  ];
+  late final List<String> _safeZones;
 
   late final List<Map<String, dynamic>> _messages;
 
   @override
   void initState() {
     super.initState();
+    _safeZones = (widget.customSafeZones != null && widget.customSafeZones!.isNotEmpty)
+        ? widget.customSafeZones!
+        : const [
+            '둔산지구대 (24시간 CCTV 안심구역)',
+            '대전시청역 1호선 역무실 앞',
+            '유성온천역 고객안내센터 앞',
+            '타임월드 1층 안내데스크 앞',
+          ];
+    _selectedSafeZone = _safeZones.first;
     _messages = [
       {
         'isMe': false,

@@ -16,6 +16,7 @@ Widget buildKakaoMapView({
   Function(String lockerId)? onLockerTap,
   bool interactive = true,
   String mapProvider = 'kakao',
+  int initialZoom = 14,
 }) {
   return _KakaoMapWebWidget(
     latitude: latitude,
@@ -26,6 +27,7 @@ Widget buildKakaoMapView({
     onLockerTap: onLockerTap,
     interactive: interactive,
     mapProvider: mapProvider,
+    initialZoom: initialZoom,
   );
 }
 
@@ -38,6 +40,7 @@ class _KakaoMapWebWidget extends StatefulWidget {
   final Function(String lockerId)? onLockerTap;
   final bool interactive;
   final String mapProvider;
+  final int initialZoom;
 
   const _KakaoMapWebWidget({
     required this.latitude,
@@ -48,6 +51,7 @@ class _KakaoMapWebWidget extends StatefulWidget {
     this.onLockerTap,
     this.interactive = true,
     this.mapProvider = 'kakao',
+    this.initialZoom = 14,
   });
 
   @override
@@ -153,7 +157,7 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
   }
 
   String _buildMapHtml() {
-    final compactList = widget.items.take(25).map((item) {
+    final compactList = widget.items.take(60).map((item) {
       final rawImg = item.imageUrl?.trim() ?? '';
       final safeImg = (rawImg.startsWith('http') || rawImg.startsWith('data:image')) ? rawImg : '';
       return {
@@ -209,10 +213,10 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       background: transparent !important;
       border: none !important;
     }
-    .photo-pin-card, .locker-pin-card {
+    .photo-pin-card, .locker-pin-card, .region-hub-pill {
       transition: transform 0.18s ease;
     }
-    .photo-pin-card:hover, .locker-pin-card:hover {
+    .photo-pin-card:hover, .locker-pin-card:hover, .region-hub-pill:hover {
       transform: scale(1.07) translateY(-2px);
     }
     .kakao-tile-mode .leaflet-tile-pane {
@@ -240,6 +244,37 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       cursor: pointer;
       font-family: inherit;
     }
+    #zoom-hint-banner {
+      position: absolute;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2500;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.93);
+      color: #FFFFFF;
+      padding: 9px 14px;
+      border-radius: 22px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+      border: 1.5px solid #38BDF8;
+      max-width: 92%;
+      white-space: nowrap;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    #zoom-in-cta {
+      border: none;
+      background: #38BDF8;
+      color: #0F172A;
+      font-weight: 900;
+      font-size: 11px;
+      padding: 5px 10px;
+      border-radius: 14px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
   </style>
 </head>
 <body>
@@ -248,12 +283,31 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
     <button id="btn-kakao" class="prov-btn" onclick="switchProvider('kakao')">🗺️ 카카오맵</button>
     <button id="btn-google" class="prov-btn" onclick="switchProvider('google')">🌐 구글맵</button>
   </div>
+  <div id="zoom-hint-banner">
+    <span id="zoom-hint-text">🔍 지도를 확대(Zoom 13+)하면 분실물 사진 위치와 주변 보관함 아이콘이 표시됩니다</span>
+    <button id="zoom-in-cta" onclick="zoomToCurrentDetail()">➕ 현재 구역 확대해서 찾기</button>
+  </div>
   <script>
     var lat = ${widget.latitude};
     var lng = ${widget.longitude};
+    var initialZoom = ${widget.initialZoom};
     var markers = $markersJson;
     var lockers = $lockersJson;
     var currentProvider = '$initialProvider';
+    var DETAIL_MIN_ZOOM = 13;
+
+    var koreaRegionHubs = [
+      { name: '서울권', lat: 37.5400, lng: 126.9900 },
+      { name: '경기/인천', lat: 37.3900, lng: 126.8600 },
+      { name: '대전/세종', lat: 36.3600, lng: 127.3600 },
+      { name: '부산권', lat: 35.1600, lng: 129.0800 },
+      { name: '대구/경북', lat: 35.8700, lng: 128.6000 },
+      { name: '광주/전라', lat: 35.1500, lng: 126.8500 },
+      { name: '울산/경남', lat: 35.3800, lng: 128.9800 },
+      { name: '강원권', lat: 37.8200, lng: 128.2000 },
+      { name: '충청권', lat: 36.7100, lng: 127.3000 },
+      { name: '제주도', lat: 33.4996, lng: 126.5312 }
+    ];
 
     function applyProviderUI() {
       var mapEl = document.getElementById('map');
@@ -320,6 +374,13 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       '</div>';
     }
 
+    function buildRegionHubHtml(hub, itemCnt, lockerCnt) {
+      return '<div class="region-hub-pill" style="background:rgba(103,58,183,0.94);color:#FFF;padding:6px 12px;border-radius:20px;border:2px solid #FFF;box-shadow:0 4px 12px rgba(0,0,0,0.28);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer;">' +
+        '<span style="font-size:12px;font-weight:900;">📍 ' + hub.name + '</span>' +
+        '<span style="background:rgba(255,255,255,0.22);padding:1.5px 6px;border-radius:10px;font-size:10px;font-weight:800;">물품 ' + itemCnt + ' · 보관함 ' + lockerCnt + '</span>' +
+      '</div>';
+    }
+
     function notifyTap(id) {
       try {
         if (window.parent && window.parent.onGoogleMarkerClick) {
@@ -342,6 +403,13 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       } catch (e) {}
     }
 
+    var mapRef = null;
+    function zoomToCurrentDetail() {
+      if (mapRef) {
+        mapRef.setZoom(14);
+      }
+    }
+
     var mapInitialized = false;
     function initMap() {
       if (mapInitialized) return;
@@ -354,9 +422,10 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
 
       var map = L.map('map', {
         center: [lat, lng],
-        zoom: 14,
+        zoom: initialZoom,
         zoomControl: false
       });
+      mapRef = map;
 
       var googleKrLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ko&gl=KR', {
         maxZoom: 20,
@@ -373,49 +442,90 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
 
       var userIcon = L.divIcon({
         className: 'user-loc-icon',
-        html: '<div style="background:#2979FF;color:white;padding:6px 12px;border-radius:20px;font-size:11.5px;font-weight:900;box-shadow:0 4px 12px rgba(41,121,255,0.55);display:inline-flex;align-items:center;gap:6px;border:2.5px solid white;white-space:nowrap;"><span style="display:inline-block;width:9px;height:9px;background:#fff;border-radius:50%;"></span>내 현재 위치</div>',
-        iconSize: [120, 32],
-        iconAnchor: [60, 16]
+        html: '<div style="background:#2979FF;color:white;padding:6px 12px;border-radius:20px;font-size:11.5px;font-weight:900;box-shadow:0 4px 12px rgba(41,121,255,0.55);display:inline-flex;align-items:center;gap:6px;border:2.5px solid white;white-space:nowrap;"><span style="display:inline-block;width:9px;height:9px;background:#fff;border-radius:50%;"></span>기준 GPS 위치</div>',
+        iconSize: [130, 32],
+        iconAnchor: [65, 16]
       });
       L.marker([lat, lng], { icon: userIcon, zIndexOffset: 2000 }).addTo(map);
 
-      // 보관함 아이콘 마커 표시
-      lockers.forEach(function (locker) {
-        var lIcon = L.divIcon({
-          className: 'locker-pin-marker',
-          html: buildLockerIconHtml(locker),
-          iconSize: [180, 74],
-          iconAnchor: [90, 72]
-        });
-        var lm = L.marker([locker.lat, locker.lng], {
-          icon: lIcon,
-          zIndexOffset: 1500
-        }).addTo(map);
+      var detailLayer = L.layerGroup().addTo(map);
+      var overviewLayer = L.layerGroup().addTo(map);
 
-        lm.on('click', function () {
-          map.flyTo([locker.lat, locker.lng], 15, { duration: 0.4 });
-          notifyLockerTap(locker.id);
-        });
-      });
+      function updateZoomVisibility() {
+        var z = map.getZoom();
+        var hintBanner = document.getElementById('zoom-hint-banner');
+        detailLayer.clearLayers();
+        overviewLayer.clearLayers();
 
-      // 분실물·습득물 사진 아이콘 마커 표시
-      markers.forEach(function (item) {
-        var icon = L.divIcon({
-          className: 'item-photo-marker',
-          html: buildMarkerCardHtml(item),
-          iconSize: [245, 76],
-          iconAnchor: [122, 74]
-        });
-        var m = L.marker([item.lat, item.lng], {
-          icon: icon,
-          zIndexOffset: item.type === 'lost' ? 1200 : 1000
-        }).addTo(map);
+        if (z < DETAIL_MIN_ZOOM) {
+          if (hintBanner) hintBanner.style.display = 'inline-flex';
+          koreaRegionHubs.forEach(function (hub) {
+            var itemCnt = markers.filter(function (m) {
+              return Math.abs(m.lat - hub.lat) < 0.45 && Math.abs(m.lng - hub.lng) < 0.45;
+            }).length;
+            var lockerCnt = lockers.filter(function (l) {
+              return Math.abs(l.lat - hub.lat) < 0.45 && Math.abs(l.lng - hub.lng) < 0.45;
+            }).length;
+            if (lockerCnt === 0) lockerCnt = 2;
+            var hIcon = L.divIcon({
+              className: 'region-hub-marker',
+              html: buildRegionHubHtml(hub, itemCnt, lockerCnt),
+              iconSize: [165, 34],
+              iconAnchor: [82, 17]
+            });
+            var hm = L.marker([hub.lat, hub.lng], { icon: hIcon, zIndexOffset: 1800 });
+            hm.on('click', function () {
+              map.flyTo([hub.lat, hub.lng], 14, { duration: 0.6 });
+            });
+            hm.addTo(overviewLayer);
+          });
+          return;
+        }
 
-        m.on('click', function () {
-          map.flyTo([item.lat, item.lng], 15, { duration: 0.45 });
-          notifyTap(item.id);
+        if (hintBanner) hintBanner.style.display = 'none';
+        var bounds = map.getBounds().pad(0.8);
+
+        lockers.forEach(function (locker) {
+          if (!bounds.contains([locker.lat, locker.lng])) return;
+          var lIcon = L.divIcon({
+            className: 'locker-pin-marker',
+            html: buildLockerIconHtml(locker),
+            iconSize: [180, 74],
+            iconAnchor: [90, 72]
+          });
+          var lm = L.marker([locker.lat, locker.lng], {
+            icon: lIcon,
+            zIndexOffset: 1500
+          });
+          lm.on('click', function () {
+            map.flyTo([locker.lat, locker.lng], 15, { duration: 0.4 });
+            notifyLockerTap(locker.id);
+          });
+          lm.addTo(detailLayer);
         });
-      });
+
+        markers.forEach(function (item) {
+          if (!bounds.contains([item.lat, item.lng])) return;
+          var icon = L.divIcon({
+            className: 'item-photo-marker',
+            html: buildMarkerCardHtml(item),
+            iconSize: [245, 76],
+            iconAnchor: [122, 74]
+          });
+          var m = L.marker([item.lat, item.lng], {
+            icon: icon,
+            zIndexOffset: item.type === 'lost' ? 1200 : 1000
+          });
+          m.on('click', function () {
+            map.flyTo([item.lat, item.lng], 15, { duration: 0.45 });
+            notifyTap(item.id);
+          });
+          m.addTo(detailLayer);
+        });
+      }
+
+      map.on('zoomend moveend', updateZoomVisibility);
+      updateZoomVisibility();
 
       setTimeout(function () {
         map.invalidateSize();
@@ -442,7 +552,8 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
         oldWidget.longitude != widget.longitude ||
         oldWidget.items != widget.items ||
         oldWidget.lockers.length != widget.lockers.length ||
-        oldWidget.mapProvider != widget.mapProvider) {
+        oldWidget.mapProvider != widget.mapProvider ||
+        oldWidget.initialZoom != widget.initialZoom) {
       _iframe.srcdoc = _buildMapHtml().toJS;
     }
   }
