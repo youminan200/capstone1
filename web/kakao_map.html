@@ -22,6 +22,14 @@
       { id: 'item-dj-5', title: '에어팟 프로 2세대', lat: 36.3452, lng: 127.3849, type: 'lost', custody: '분실 위치 파악/추적중', loc: '탄방역 유실물센터 확인중', foundLoc: '탄방역 4번 출구 인근', user: '박소연', img: 'https://images.unsplash.com/photo-1606220588913-b3aacb4d2f46?auto=format&fit=crop&w=300&q=80' }
     ];
 
+    var defaultLockers = [
+      { id: 'locker-dj-1', name: '시청역 1호선 유실물 보관함', lat: 36.3510, lng: 127.3862, emoji: '🏛️', color: '#7C3AED' },
+      { id: 'locker-dj-2', name: '탄방역 4번출구 Findy 스마트 보관함', lat: 36.3458, lng: 127.3834, emoji: '🔐', color: '#0284C7' },
+      { id: 'locker-dj-3', name: '둔산지구대 분실물 안심 보관함', lat: 36.3568, lng: 127.3796, emoji: '🚓', color: '#15803D' },
+      { id: 'locker-dj-4', name: '타임월드 앞 Findy 스마트 무인보관함', lat: 36.3529, lng: 127.3770, emoji: '🔐', color: '#0284C7' },
+      { id: 'locker-dj-5', name: '충남대 정문·유성지구대 안심 보관함', lat: 36.3627, lng: 127.3472, emoji: '🚓', color: '#15803D' }
+    ];
+
     function getParam(name, def) {
       try {
         var urlParams = new URLSearchParams(window.location.search);
@@ -68,14 +76,27 @@
       '</div>';
     }
 
+    function buildLockerIconHtml(locker) {
+      var color = locker.color || '#0284C7';
+      var emoji = locker.emoji || '🔐';
+      return '<div style="display:inline-flex;flex-direction:column;align-items:center;cursor:pointer;">' +
+        '<div style="width:44px;height:44px;border-radius:50%;background:' + color + ';border:3px solid white;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:21px;">' +
+          emoji +
+        '</div>' +
+        '<div style="margin-top:2px;background:rgba(15,23,42,0.92);color:#FFFFFF;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.25);border:1px solid ' + color + ';">' +
+          '보관함 · ' + locker.name +
+        '</div>' +
+        '<div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid rgba(15,23,42,0.92);margin-top:-1px;"></div>' +
+      '</div>';
+    }
+
     function notifyTap(id) {
       try {
         if (window.parent && window.parent.onGoogleMarkerClick) {
           window.parent.onGoogleMarkerClick(id);
         } else if (window.parent && window.parent.onKakaoMarkerClick) {
           window.parent.onKakaoMarkerClick(id);
-        }
-        if (window.parent && window.parent.postMessage) {
+        } else if (window.parent && window.parent.postMessage) {
           window.parent.postMessage(JSON.stringify({ type: 'markerTap', id: id }), '*');
         }
         if (window.FindyApp) {
@@ -103,6 +124,16 @@
         iconAnchor: [60, 16]
       });
       L.marker([lat, lng], { icon: userIcon, zIndexOffset: 2000 }).addTo(lmap);
+
+      defaultLockers.forEach(function (locker) {
+        var lIcon = L.divIcon({
+          className: 'locker-pin-marker',
+          html: buildLockerIconHtml(locker),
+          iconSize: [180, 74],
+          iconAnchor: [90, 72]
+        });
+        L.marker([locker.lat, locker.lng], { icon: lIcon, zIndexOffset: 1500 }).addTo(lmap);
+      });
 
       markers.forEach(function (item) {
         var icon = L.divIcon({

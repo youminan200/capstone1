@@ -1,21 +1,28 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:findy_app/core/utils/locker_locations.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 
 Widget buildKakaoMapView({
   required double latitude,
   required double longitude,
   required List<LostFoundItemEntity> items,
+  List<StorageLockerEntity> lockers = const [],
   Function(String itemId)? onMarkerTap,
+  Function(String lockerId)? onLockerTap,
   bool interactive = true,
+  String mapProvider = 'kakao',
 }) {
   return _KakaoMapMobileView(
     latitude: latitude,
     longitude: longitude,
     items: items,
+    lockers: lockers,
     onMarkerTap: onMarkerTap,
+    onLockerTap: onLockerTap,
     interactive: interactive,
+    mapProvider: mapProvider,
   );
 }
 
@@ -23,15 +30,21 @@ class _KakaoMapMobileView extends StatefulWidget {
   final double latitude;
   final double longitude;
   final List<LostFoundItemEntity> items;
+  final List<StorageLockerEntity> lockers;
   final Function(String itemId)? onMarkerTap;
+  final Function(String lockerId)? onLockerTap;
   final bool interactive;
+  final String mapProvider;
 
   const _KakaoMapMobileView({
     required this.latitude,
     required this.longitude,
     required this.items,
+    this.lockers = const [],
     this.onMarkerTap,
+    this.onLockerTap,
     this.interactive = true,
+    this.mapProvider = 'kakao',
   });
 
   @override
@@ -55,6 +68,8 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
             final data = jsonDecode(message.message);
             if (data['type'] == 'markerTap' && widget.onMarkerTap != null) {
               widget.onMarkerTap!(data['id'].toString());
+            } else if (data['type'] == 'lockerTap' && widget.onLockerTap != null) {
+              widget.onLockerTap!(data['id'].toString());
             }
           } catch (e) {
             debugPrint('Error handling JS message: $e');
@@ -95,6 +110,24 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
           .toList(),
     );
 
+    final lockersJson = jsonEncode(
+      widget.lockers
+          .map((locker) => {
+                'id': locker.id,
+                'name': locker.name,
+                'category': locker.category,
+                'address': locker.address,
+                'lat': locker.latitude,
+                'lng': locker.longitude,
+                'hours': locker.operatingHours,
+                'slots': locker.availableSlots,
+                'emoji': locker.iconEmoji,
+                'color': locker.colorHex,
+              })
+          .toList(),
+    );
+    final initialProvider = widget.mapProvider == 'google' ? 'google' : 'kakao';
+
     final htmlContent = '''
 <!DOCTYPE html>
 <html>
@@ -106,6 +139,7 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
   <style>
     html, body, #map { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #e8eef5; font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif; }
     .leaflet-div-icon { background: transparent !important; border: none !important; }
+    .kakao-tile-mode .leaflet-tile-pane { filter: saturate(1.15) contrast(1.03) hue-rotate(-6deg); }
   </style>
 </head>
 <body>
@@ -114,6 +148,8 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
     var lat = ${widget.latitude};
     var lng = ${widget.longitude};
     var markersData = $markersJson;
+    var lockersData = $lockersJson;
+    var currentProvider = '$initialProvider';
 
     function buildMarkerCardHtml(item) {
       var isLost = item.type === 'lost';
@@ -141,6 +177,20 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
       '</div>';
     }
 
+    function buildLockerIconHtml(locker) {
+      var color = locker.color || '#0284C7';
+      var emoji = locker.emoji || '🔐';
+      return '<div style="display:inline-flex;flex-direction:column;align-items:center;cursor:pointer;">' +
+        '<div style="width:44px;height:44px;border-radius:50%;background:' + color + ';border:3px solid white;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:21px;">' +
+          emoji +
+        '</div>' +
+        '<div style="margin-top:2px;background:rgba(15,23,42,0.92);color:#FFFFFF;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.25);border:1px solid ' + color + ';">' +
+          '보관함 · ' + locker.name +
+        '</div>' +
+        '<div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid rgba(15,23,42,0.92);margin-top:-1px;"></div>' +
+      '</div>';
+    }
+
     var mapInitialized = false;
     function initMap() {
       if (mapInitialized) return;
@@ -149,6 +199,9 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
         return;
       }
       mapInitialized = true;
+      var mapEl = document.getElementById('map');
+      if (mapEl && currentProvider === 'kakao') mapEl.classList.add('kakao-tile-mode');
+
       var map = L.map('map', { center: [lat, lng], zoom: 14, zoomControl: false });
       var googleKrLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ko&gl=KR', { maxZoom: 20 }).addTo(map);
       googleKrLayer.on('tileerror', function () {
@@ -163,6 +216,22 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
         iconAnchor: [60, 16]
       });
       L.marker([lat, lng], { icon: userIcon, zIndexOffset: 2000 }).addTo(map);
+
+      lockersData.forEach(function (locker) {
+        var lIcon = L.divIcon({
+          className: 'locker-pin-marker',
+          html: buildLockerIconHtml(locker),
+          iconSize: [180, 74],
+          iconAnchor: [90, 72]
+        });
+        var lm = L.marker([locker.lat, locker.lng], { icon: lIcon, zIndexOffset: 1500 }).addTo(map);
+        lm.on('click', function () {
+          map.flyTo([locker.lat, locker.lng], 15, { duration: 0.4 });
+          if (window.FindyApp) {
+            window.FindyApp.postMessage(JSON.stringify({ type: 'lockerTap', id: locker.id }));
+          }
+        });
+      });
 
       markersData.forEach(function (item) {
         var icon = L.divIcon({
@@ -196,7 +265,9 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.latitude != widget.latitude ||
         oldWidget.longitude != widget.longitude ||
-        oldWidget.items != widget.items) {
+        oldWidget.items != widget.items ||
+        oldWidget.lockers.length != widget.lockers.length ||
+        oldWidget.mapProvider != widget.mapProvider) {
       _loadMap();
     }
   }

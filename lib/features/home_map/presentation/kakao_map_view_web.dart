@@ -4,21 +4,28 @@ import 'dart:js_interop' as js_interop;
 import 'dart:js_interop_unsafe' as js_interop_unsafe;
 import 'dart:ui_web' as ui_web;
 import 'package:web/web.dart' as web;
+import 'package:findy_app/core/utils/locker_locations.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 
 Widget buildKakaoMapView({
   required double latitude,
   required double longitude,
   required List<LostFoundItemEntity> items,
+  List<StorageLockerEntity> lockers = const [],
   Function(String itemId)? onMarkerTap,
+  Function(String lockerId)? onLockerTap,
   bool interactive = true,
+  String mapProvider = 'kakao',
 }) {
   return _KakaoMapWebWidget(
     latitude: latitude,
     longitude: longitude,
     items: items,
+    lockers: lockers,
     onMarkerTap: onMarkerTap,
+    onLockerTap: onLockerTap,
     interactive: interactive,
+    mapProvider: mapProvider,
   );
 }
 
@@ -26,15 +33,21 @@ class _KakaoMapWebWidget extends StatefulWidget {
   final double latitude;
   final double longitude;
   final List<LostFoundItemEntity> items;
+  final List<StorageLockerEntity> lockers;
   final Function(String itemId)? onMarkerTap;
+  final Function(String lockerId)? onLockerTap;
   final bool interactive;
+  final String mapProvider;
 
   const _KakaoMapWebWidget({
     required this.latitude,
     required this.longitude,
     required this.items,
+    this.lockers = const [],
     this.onMarkerTap,
+    this.onLockerTap,
     this.interactive = true,
+    this.mapProvider = 'kakao',
   });
 
   @override
@@ -46,6 +59,7 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
   late final web.HTMLIFrameElement _iframe;
   web.EventListener? _messageListener;
   DateTime? _lastTapTime;
+  DateTime? _lastLockerTapTime;
 
   @override
   void initState() {
@@ -67,14 +81,28 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
     widget.onMarkerTap?.call(id);
   }
 
+  void _handleLockerTap(String id) {
+    if (!widget.interactive) return;
+    final now = DateTime.now();
+    if (_lastLockerTapTime != null && now.difference(_lastLockerTapTime!) < const Duration(milliseconds: 350)) {
+      return;
+    }
+    _lastLockerTapTime = now;
+    widget.onLockerTap?.call(id);
+  }
+
   void _setupMarkerClickListener() {
     try {
       final window = js_interop.globalContext;
       final callback = ((js_interop.JSString id) {
         _handleMarkerTap(id.toDart);
       }).toJS;
+      final lockerCallback = ((js_interop.JSString id) {
+        _handleLockerTap(id.toDart);
+      }).toJS;
       window.setProperty('onGoogleMarkerClick'.toJS, callback);
       window.setProperty('onKakaoMarkerClick'.toJS, callback);
+      window.setProperty('onFindyLockerClick'.toJS, lockerCallback);
 
       _messageListener = ((web.Event event) {
         try {
@@ -84,6 +112,11 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
             final decoded = jsonDecode(dataStr);
             if (decoded is Map && decoded['type'] == 'markerTap') {
               _handleMarkerTap(decoded['id'].toString());
+            }
+          } else if (dataStr.contains('lockerTap')) {
+            final decoded = jsonDecode(dataStr);
+            if (decoded is Map && decoded['type'] == 'lockerTap') {
+              _handleLockerTap(decoded['id'].toString());
             }
           }
         } catch (_) {}
@@ -137,7 +170,22 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       };
     }).toList();
 
+    final lockersList = widget.lockers.map((locker) => {
+          'id': locker.id,
+          'name': locker.name,
+          'category': locker.category,
+          'address': locker.address,
+          'lat': locker.latitude,
+          'lng': locker.longitude,
+          'hours': locker.operatingHours,
+          'slots': locker.availableSlots,
+          'emoji': locker.iconEmoji,
+          'color': locker.colorHex,
+        }).toList();
+
     final markersJson = jsonEncode(compactList);
+    final lockersJson = jsonEncode(lockersList);
+    final initialProvider = widget.mapProvider == 'google' ? 'google' : 'kakao';
 
     return '''
 <!DOCTYPE html>
@@ -161,25 +209,76 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       background: transparent !important;
       border: none !important;
     }
-    .photo-pin-card {
+    .photo-pin-card, .locker-pin-card {
       transition: transform 0.18s ease;
     }
-    .photo-pin-card:hover {
-      transform: scale(1.06) translateY(-2px);
+    .photo-pin-card:hover, .locker-pin-card:hover {
+      transform: scale(1.07) translateY(-2px);
     }
-    @keyframes pulseRing {
-      0% { box-shadow: 0 0 0 0 rgba(229, 57, 53, 0.55); }
-      70% { box-shadow: 0 0 0 12px rgba(229, 57, 53, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(229, 57, 53, 0); }
+    .kakao-tile-mode .leaflet-tile-pane {
+      filter: saturate(1.15) contrast(1.03) hue-rotate(-6deg);
+    }
+    #map-provider-switcher {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 2500;
+      display: inline-flex;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.96);
+      padding: 4px;
+      border-radius: 12px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.18);
+      border: 1px solid rgba(0,0,0,0.08);
+    }
+    .prov-btn {
+      border: none;
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      font-family: inherit;
     }
   </style>
 </head>
 <body>
   <div id="map"></div>
+  <div id="map-provider-switcher">
+    <button id="btn-kakao" class="prov-btn" onclick="switchProvider('kakao')">🗺️ 카카오맵</button>
+    <button id="btn-google" class="prov-btn" onclick="switchProvider('google')">🌐 구글맵</button>
+  </div>
   <script>
     var lat = ${widget.latitude};
     var lng = ${widget.longitude};
     var markers = $markersJson;
+    var lockers = $lockersJson;
+    var currentProvider = '$initialProvider';
+
+    function applyProviderUI() {
+      var mapEl = document.getElementById('map');
+      var btnK = document.getElementById('btn-kakao');
+      var btnG = document.getElementById('btn-google');
+      if (!mapEl || !btnK || !btnG) return;
+      if (currentProvider === 'kakao') {
+        mapEl.classList.add('kakao-tile-mode');
+        btnK.style.background = '#FEE500';
+        btnK.style.color = '#3C1E1E';
+        btnG.style.background = '#F3F4F6';
+        btnG.style.color = '#4B5563';
+      } else {
+        mapEl.classList.remove('kakao-tile-mode');
+        btnG.style.background = '#15803D';
+        btnG.style.color = '#FFFFFF';
+        btnK.style.background = '#F3F4F6';
+        btnK.style.color = '#4B5563';
+      }
+    }
+
+    function switchProvider(p) {
+      currentProvider = p;
+      applyProviderUI();
+    }
 
     function buildMarkerCardHtml(item) {
       var isLost = item.type === 'lost';
@@ -207,6 +306,20 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       '</div>';
     }
 
+    function buildLockerIconHtml(locker) {
+      var color = locker.color || '#0284C7';
+      var emoji = locker.emoji || '🔐';
+      return '<div class="locker-pin-card" style="display:inline-flex;flex-direction:column;align-items:center;cursor:pointer;">' +
+        '<div style="width:44px;height:44px;border-radius:50%;background:' + color + ';border:3px solid white;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:21px;">' +
+          emoji +
+        '</div>' +
+        '<div style="margin-top:2px;background:rgba(15,23,42,0.92);color:#FFFFFF;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.25);border:1px solid ' + color + ';">' +
+          '보관함 · ' + locker.name +
+        '</div>' +
+        '<div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid rgba(15,23,42,0.92);margin-top:-1px;"></div>' +
+      '</div>';
+    }
+
     function notifyTap(id) {
       try {
         if (window.parent && window.parent.onGoogleMarkerClick) {
@@ -219,6 +332,16 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       } catch (e) {}
     }
 
+    function notifyLockerTap(id) {
+      try {
+        if (window.parent && window.parent.onFindyLockerClick) {
+          window.parent.onFindyLockerClick(id);
+        } else if (window.parent && window.parent.postMessage) {
+          window.parent.postMessage(JSON.stringify({ type: 'lockerTap', id: id }), '*');
+        }
+      } catch (e) {}
+    }
+
     var mapInitialized = false;
     function initMap() {
       if (mapInitialized) return;
@@ -227,13 +350,14 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
         return;
       }
       mapInitialized = true;
+      applyProviderUI();
+
       var map = L.map('map', {
         center: [lat, lng],
         zoom: 14,
         zoomControl: false
       });
 
-      // 1차 한국어 도로명 지도 타일 (Google KR) + 2차 OpenStreetMap 폴백
       var googleKrLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ko&gl=KR', {
         maxZoom: 20,
         attribution: 'Findy Map'
@@ -255,6 +379,26 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       });
       L.marker([lat, lng], { icon: userIcon, zIndexOffset: 2000 }).addTo(map);
 
+      // 보관함 아이콘 마커 표시
+      lockers.forEach(function (locker) {
+        var lIcon = L.divIcon({
+          className: 'locker-pin-marker',
+          html: buildLockerIconHtml(locker),
+          iconSize: [180, 74],
+          iconAnchor: [90, 72]
+        });
+        var lm = L.marker([locker.lat, locker.lng], {
+          icon: lIcon,
+          zIndexOffset: 1500
+        }).addTo(map);
+
+        lm.on('click', function () {
+          map.flyTo([locker.lat, locker.lng], 15, { duration: 0.4 });
+          notifyLockerTap(locker.id);
+        });
+      });
+
+      // 분실물·습득물 사진 아이콘 마커 표시
       markers.forEach(function (item) {
         var icon = L.divIcon({
           className: 'item-photo-marker',
@@ -296,7 +440,9 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
 
     if (oldWidget.latitude != widget.latitude ||
         oldWidget.longitude != widget.longitude ||
-        oldWidget.items != widget.items) {
+        oldWidget.items != widget.items ||
+        oldWidget.lockers.length != widget.lockers.length ||
+        oldWidget.mapProvider != widget.mapProvider) {
       _iframe.srcdoc = _buildMapHtml().toJS;
     }
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:findy_app/core/utils/locker_locations.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 
 import 'kakao_map_view_stub.dart'
@@ -8,16 +9,22 @@ class KakaoMapView extends StatelessWidget {
   final double latitude;
   final double longitude;
   final List<LostFoundItemEntity> items;
+  final List<StorageLockerEntity> lockers;
   final Function(String itemId)? onMarkerTap;
+  final Function(String lockerId)? onLockerTap;
   final bool interactive;
+  final String mapProvider; // 'kakao' | 'google'
 
   const KakaoMapView({
     super.key,
     required this.latitude,
     required this.longitude,
     required this.items,
+    this.lockers = const [],
     this.onMarkerTap,
+    this.onLockerTap,
     this.interactive = true,
+    this.mapProvider = 'kakao',
   });
 
   @override
@@ -26,8 +33,11 @@ class KakaoMapView extends StatelessWidget {
       latitude: latitude,
       longitude: longitude,
       items: items,
+      lockers: lockers,
       onMarkerTap: onMarkerTap,
+      onLockerTap: onLockerTap,
       interactive: interactive,
+      mapProvider: mapProvider,
     );
   }
 }

@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/core/network/api_service.dart';
+import 'package:findy_app/core/utils/locker_locations.dart';
+import 'package:findy_app/features/home_map/presentation/kakao_map_view.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
@@ -365,17 +367,41 @@ class _SearchResultScreenState extends ConsumerState<SearchResultScreen> {
 }
 
 /// 물품 상세 화면
-class ItemDetailScreen extends ConsumerWidget {
+class ItemDetailScreen extends ConsumerStatefulWidget {
   final String itemId;
 
   const ItemDetailScreen({super.key, required this.itemId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ItemDetailScreen> createState() => _ItemDetailScreenState();
+}
+
+class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
+  String _mapProvider = 'kakao';
+  int _openModalCount = 0;
+
+  Future<T?> _runWithMapPaused<T>(Future<T?> Function() openModal) async {
+    if (mounted) setState(() => _openModalCount++);
+    try {
+      return await openModal();
+    } finally {
+      if (mounted) {
+        setState(() => _openModalCount = (_openModalCount - 1).clamp(0, 99));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final items = ref.watch(itemsProvider);
     final item = items.firstWhere(
-      (element) => element.id == itemId,
+      (element) => element.id == widget.itemId,
       orElse: () => items.first,
+    );
+    final nearestLocker = StorageLockerData.findNearestLocker(
+      item.latitude,
+      item.longitude,
+      custodyHint: '${item.custodyLocation} ${item.locationName}',
     );
 
     final dateFormat = DateFormat('yyyy년 MM월 dd일 HH:mm');
@@ -442,11 +468,11 @@ class ItemDetailScreen extends ConsumerWidget {
                         content: Text('🎉 ${item.userName}님과 1:1 매칭 완료! (반환 코드: $returnCode) 안심채팅이 연결됩니다.'),
                       ),
                     );
-                    showSafeChatSheet(
-                      context,
-                      partnerName: item.userName,
-                      itemTitle: item.title,
-                    );
+                    _runWithMapPaused(() => showSafeChatSheet(
+                          context,
+                          partnerName: item.userName,
+                          itemTitle: item.title,
+                        ));
                   },
                 ),
               ),
@@ -552,13 +578,88 @@ class ItemDetailScreen extends ConsumerWidget {
                           item.type == ItemType.found ? '습득·보관 담당' : '분실 등록자',
                           '${item.userName} (신뢰도 98점)',
                         ),
+                        const SizedBox(height: 12),
+                        // 카카오맵 · 구글맵 보관함 아이콘 실시간 지도 뷰
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${nearestLocker.iconEmoji} 가장 가까운 연동 보관함: ${nearestLocker.name}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF166534)),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ChoiceChip(
+                                  label: const Text('카카오맵', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                  selected: _mapProvider == 'kakao',
+                                  selectedColor: const Color(0xFFFEE500),
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (_) => setState(() => _mapProvider = 'kakao'),
+                                ),
+                                const SizedBox(width: 4),
+                                ChoiceChip(
+                                  label: Text(
+                                    '구글맵',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: _mapProvider == 'google' ? Colors.white : AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  selected: _mapProvider == 'google',
+                                  selectedColor: const Color(0xFF15803D),
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (_) => setState(() => _mapProvider = 'google'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            height: 215,
+                            width: double.infinity,
+                            child: KakaoMapView(
+                              latitude: nearestLocker.latitude,
+                              longitude: nearestLocker.longitude,
+                              items: [item],
+                              lockers: [
+                                nearestLocker,
+                                ...StorageLockerData.defaultLockers.where((l) => l.id != nearestLocker.id).take(3),
+                              ],
+                              mapProvider: _mapProvider,
+                              interactive: _openModalCount == 0,
+                              onLockerTap: (lockerId) {
+                                final tapped = StorageLockerData.defaultLockers
+                                    .where((l) => l.id == lockerId)
+                                    .firstOrNull;
+                                if (tapped != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: const Color(0xFF0284C7),
+                                      content: Text('${tapped.iconEmoji} ${tapped.name} (${tapped.address} · ${tapped.availableSlots})'),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                        ),
                         const SizedBox(height: 10),
                         Row(
                           children: [
                             Expanded(
                               child: OutlinedButton.icon(
                                 icon: const Icon(Icons.map_rounded, size: 16, color: Color(0xFF3C1E1E)),
-                                label: const Text('카카오맵 위치 보기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                label: const Text('카카오맵 보관함 위치 보기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                 style: OutlinedButton.styleFrom(
                                   backgroundColor: const Color(0xFFFEE500),
                                   foregroundColor: const Color(0xFF3C1E1E),
@@ -566,9 +667,9 @@ class ItemDetailScreen extends ConsumerWidget {
                                   minimumSize: const Size(0, 40),
                                 ),
                                 onPressed: () async {
-                                  final targetTitle = Uri.encodeComponent(item.title);
+                                  final targetTitle = Uri.encodeComponent('${nearestLocker.iconEmoji} ${nearestLocker.name}');
                                   final url = Uri.parse(
-                                    'https://map.kakao.com/link/map/$targetTitle,${item.latitude},${item.longitude}',
+                                    'https://map.kakao.com/link/map/$targetTitle,${nearestLocker.latitude},${nearestLocker.longitude}',
                                   );
                                   if (await canLaunchUrl(url)) {
                                     await launchUrl(url, mode: LaunchMode.externalApplication);
@@ -580,7 +681,7 @@ class ItemDetailScreen extends ConsumerWidget {
                             Expanded(
                               child: OutlinedButton.icon(
                                 icon: const Icon(Icons.public, size: 16, color: Color(0xFF15803D)),
-                                label: const Text('구글맵 위치 보기', style: TextStyle(fontSize: 12)),
+                                label: const Text('구글맵 보관함 위치 보기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: const Color(0xFF15803D),
                                   side: const BorderSide(color: Color(0xFF15803D)),
@@ -588,7 +689,7 @@ class ItemDetailScreen extends ConsumerWidget {
                                 ),
                                 onPressed: () async {
                                   final url = Uri.parse(
-                                    'https://www.google.com/maps/search/?api=1&query=${item.latitude},${item.longitude}',
+                                    'https://www.google.com/maps/search/?api=1&query=${nearestLocker.latitude},${nearestLocker.longitude}',
                                   );
                                   if (await canLaunchUrl(url)) {
                                     await launchUrl(url, mode: LaunchMode.externalApplication);
@@ -722,100 +823,105 @@ class ItemDetailScreen extends ConsumerWidget {
       text: item.custodyLocation.isNotEmpty ? item.custodyLocation : item.locationName,
     );
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        '물건 보관 위치 / 소지자 상태 업데이트',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '현재 이 물건이 어디에 보관되어 있는지, 또는 습득자가 어디서 가지고 있는지 최신 상태로 변경합니다.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: CustodyType.values.map((cType) {
-                      final isSelected = selectedType == cType;
-                      return ChoiceChip(
-                        label: Text(
-                          cType.label,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isSelected ? Colors.white : AppColors.textPrimary,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+    _runWithMapPaused(() {
+      return showModalBottomSheet<void>(
+        context: context,
+        useRootNavigator: true,
+        isDismissible: true,
+        enableDrag: true,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) {
+          return StatefulBuilder(
+            builder: (ctx, setModalState) {
+              return Padding(
+                padding: EdgeInsets.only(
+                  left: 20,
+                  right: 20,
+                  top: 20,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          '물건 보관 위치 / 소지자 상태 업데이트',
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '현재 이 물건이 어디에 보관되어 있는지, 또는 습득자가 어디서 가지고 있는지 최신 상태로 변경합니다.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: CustodyType.values.map((cType) {
+                        final isSelected = selectedType == cType;
+                        return ChoiceChip(
+                          label: Text(
+                            cType.label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isSelected ? Colors.white : AppColors.textPrimary,
+                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            ),
                           ),
-                        ),
-                        selected: isSelected,
-                        selectedColor: AppColors.primary,
-                        onSelected: (_) {
-                          setModalState(() {
-                            selectedType = cType;
-                          });
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  AppTextField(
-                    controller: locCtrl,
-                    labelText: '상세 보관 장소 또는 습득자 소지 위치',
-                    hintText: '예: 둔산경찰서 민원실 / 습득자(홍길동)가 타임월드 인근에서 보관중',
-                    prefixIcon: Icons.place_outlined,
-                  ),
-                  const SizedBox(height: 20),
-                  AppButton(
-                    text: '보관 위치 저장하기',
-                    onPressed: () {
-                      ref.read(itemsProvider.notifier).updateItemCustody(
-                            item.id,
-                            selectedType,
-                            locCtrl.text.trim(),
-                          );
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('물건의 현재 보관처 및 소지 위치가 업데이트되었습니다.'),
-                          backgroundColor: AppColors.primary,
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
+                          selected: isSelected,
+                          selectedColor: AppColors.primary,
+                          onSelected: (_) {
+                            setModalState(() {
+                              selectedType = cType;
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    AppTextField(
+                      controller: locCtrl,
+                      labelText: '상세 보관 장소 또는 습득자 소지 위치',
+                      hintText: '예: 둔산경찰서 민원실 / 습득자(홍길동)가 타임월드 인근에서 보관중',
+                      prefixIcon: Icons.place_outlined,
+                    ),
+                    const SizedBox(height: 20),
+                    AppButton(
+                      text: '보관 위치 저장하기',
+                      onPressed: () {
+                        ref.read(itemsProvider.notifier).updateItemCustody(
+                              item.id,
+                              selectedType,
+                              locCtrl.text.trim(),
+                            );
+                        Navigator.of(ctx).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('물건의 현재 보관처 및 소지 위치가 업데이트되었습니다.'),
+                            backgroundColor: AppColors.primary,
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
+    });
   }
 }
