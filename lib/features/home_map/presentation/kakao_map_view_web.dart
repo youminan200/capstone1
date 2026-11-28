@@ -342,41 +342,30 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
 
     function buildMarkerCardHtml(item) {
       var isLost = item.type === 'lost';
-      var bgColor = isLost ? '#E53935' : '#2E7D32';
-      var badgeText = isLost ? '🚨 잊어버린 물건' : '📸 발견·보관중';
-      var placeLabel = (isLost ? '분실: ' : '발견: ') + (item.foundLoc || item.loc || '');
-      var userLabel = item.user || (isLost ? '분실자' : '습득자');
+      var bgColor = isLost ? '#E53935' : '#15803D';
+      var shortBadge = isLost ? '분실' : '습득';
       var imgHtml = item.img
-        ? '<img src="' + item.img + '" style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:3px solid ' + bgColor + ';box-shadow:0 4px 10px rgba(0,0,0,0.28);flex-shrink:0;background:#f3f4f6;" onerror="this.style.display=\\'none\\'" />'
-        : '<div style="width:52px;height:52px;border-radius:50%;background:#f3f4f6;border:3px solid ' + bgColor + ';display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">📦</div>';
+        ? '<img src="' + item.img + '" style="width:46px;height:46px;border-radius:50%;object-fit:cover;display:block;background:#f3f4f6;" onerror="this.style.display=\\'none\\';if(this.nextElementSibling)this.nextElementSibling.style.display=\\'flex\\';" />' +
+          '<div style="width:46px;height:46px;border-radius:50%;background:#f3f4f6;display:none;align-items:center;justify-content:center;font-size:20px;">📦</div>'
+        : '<div style="width:46px;height:46px;border-radius:50%;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:20px;">📦</div>';
 
-      return '<div class="photo-pin-card" style="display:inline-flex;flex-direction:column;align-items:center;cursor:pointer;">' +
-        '<div style="background:white;color:#1E1E24;padding:6px 11px;border-radius:30px;box-shadow:0 6px 18px rgba(0,0,0,0.32);border:2.5px solid ' + bgColor + ';display:inline-flex;align-items:center;gap:9px;min-width:210px;max-width:265px;">' +
+      return '<div class="photo-pin-card" title="' + (item.title || '') + '" style="position:relative;width:50px;height:54px;display:flex;flex-direction:column;align-items:center;cursor:pointer;">' +
+        '<div style="width:50px;height:50px;border-radius:50%;padding:2px;background:#FFFFFF;border:3px solid ' + bgColor + ';box-shadow:0 4px 12px rgba(0,0,0,0.32);box-sizing:border-box;overflow:hidden;display:flex;align-items:center;justify-content:center;">' +
           imgHtml +
-          '<div style="display:flex;flex-direction:column;gap:2px;overflow:hidden;">' +
-            '<div style="display:flex;align-items:center;gap:4px;">' +
-              '<span style="background:' + bgColor + ';color:white;padding:1.5px 6px;border-radius:7px;font-size:9.5px;font-weight:bold;flex-shrink:0;">' + badgeText + '</span>' +
-              '<span style="font-size:12px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + item.title + '</span>' +
-            '</div>' +
-            '<div style="font-size:10.5px;color:#374151;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📍 ' + placeLabel + '</div>' +
-            '<div style="font-size:10px;color:#673AB7;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🤝 등록자(' + userLabel + ') 클릭 시 1:1 매칭</div>' +
-          '</div>' +
         '</div>' +
-        '<div style="width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:11px solid ' + bgColor + ';margin-top:-1px;"></div>' +
+        '<span style="position:absolute;bottom:0;left:50%;transform:translateX(-50%);background:' + bgColor + ';color:#FFFFFF;border:1.5px solid #FFFFFF;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:900;line-height:1.1;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.28);">' +
+          shortBadge +
+        '</span>' +
       '</div>';
     }
 
     function buildLockerIconHtml(locker) {
       var color = locker.color || '#0284C7';
       var emoji = locker.emoji || '🔐';
-      return '<div class="locker-pin-card" style="display:inline-flex;flex-direction:column;align-items:center;cursor:pointer;">' +
-        '<div style="width:44px;height:44px;border-radius:50%;background:' + color + ';border:3px solid white;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:21px;">' +
+      return '<div class="locker-pin-card" title="' + (locker.name || '보관함') + '" style="display:inline-flex;flex-direction:column;align-items:center;cursor:pointer;">' +
+        '<div style="width:38px;height:38px;border-radius:50%;background:' + color + ';border:2.5px solid #FFFFFF;box-shadow:0 4px 10px rgba(0,0,0,0.32);display:flex;align-items:center;justify-content:center;font-size:18px;">' +
           emoji +
         '</div>' +
-        '<div style="margin-top:2px;background:rgba(15,23,42,0.92);color:#FFFFFF;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.25);border:1px solid ' + color + ';">' +
-          '보관함 · ' + locker.name +
-        '</div>' +
-        '<div style="width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid rgba(15,23,42,0.92);margin-top:-1px;"></div>' +
       '</div>';
     }
 
@@ -497,15 +486,15 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
           var lIcon = L.divIcon({
             className: 'locker-pin-marker',
             html: buildLockerIconHtml(locker),
-            iconSize: [180, 74],
-            iconAnchor: [90, 72]
+            iconSize: [40, 44],
+            iconAnchor: [20, 42]
           });
           var lm = L.marker([locker.lat, locker.lng], {
             icon: lIcon,
             zIndexOffset: 1500
           });
           lm.on('click', function () {
-            map.flyTo([locker.lat, locker.lng], 15, { duration: 0.4 });
+            map.flyTo([locker.lat, locker.lng], Math.max(map.getZoom(), 15), { duration: 0.4 });
             notifyLockerTap(locker.id);
           });
           lm.addTo(detailLayer);
@@ -516,15 +505,15 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
           var icon = L.divIcon({
             className: 'item-photo-marker',
             html: buildMarkerCardHtml(item),
-            iconSize: [245, 76],
-            iconAnchor: [122, 74]
+            iconSize: [52, 58],
+            iconAnchor: [26, 54]
           });
           var m = L.marker([item.lat, item.lng], {
             icon: icon,
             zIndexOffset: item.type === 'lost' ? 1200 : 1000
           });
           m.on('click', function () {
-            map.flyTo([item.lat, item.lng], 15, { duration: 0.45 });
+            map.flyTo([item.lat, item.lng], Math.max(map.getZoom(), 15), { duration: 0.45 });
             notifyTap(item.id);
           });
           m.addTo(detailLayer);

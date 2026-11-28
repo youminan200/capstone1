@@ -539,7 +539,9 @@ class MapExploreScreen extends ConsumerStatefulWidget {
 class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
   ItemType? _selectedFilter;
   LostFoundItemEntity? _focusedItem;
-  bool _isPreviewCardDismissed = false;
+  StorageLockerEntity? _focusedLocker;
+  String? _dismissedNewlyId;
+  bool _isPreviewCardDismissed = true;
   int _openModalCount = 0;
   bool _showLockers = true;
   String _mapProvider = 'kakao'; // 'kakao' | 'google'
@@ -596,7 +598,8 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
     setState(() {
       _selectedProvinceCode = group.code;
       _focusedItem = null;
-      _isPreviewCardDismissed = false;
+      _focusedLocker = null;
+      _isPreviewCardDismissed = true;
       _mapInitialZoom = group.code == 'ALL' ? 7 : 13;
     });
   }
@@ -607,7 +610,8 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
     setState(() {
       _selectedProvinceCode = provinceCode;
       _focusedItem = null;
-      _isPreviewCardDismissed = false;
+      _focusedLocker = null;
+      _isPreviewCardDismissed = true;
       _mapInitialZoom = 14;
       if (isMobile) {
         _searchPanelExpandedOverride = false;
@@ -616,7 +620,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: const Color(0xFF0284C7),
-        content: Text('📍 ${loc.addressName} GPS로 이동했습니다. 주변 분실물·보관함을 확인하세요.'),
+        content: Text('📍 ${loc.addressName} GPS로 이동했습니다. 아이콘을 눌러 분실물·보관함을 확인하세요.'),
       ),
     );
   }
@@ -650,7 +654,8 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
       setState(() {
         _selectedProvinceCode = matchedCode;
         _focusedItem = null;
-        _isPreviewCardDismissed = false;
+        _focusedLocker = null;
+        _isPreviewCardDismissed = true;
         _mapInitialZoom = 14;
         if (isMobile) {
           _searchPanelExpandedOverride = false;
@@ -660,7 +665,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: const Color(0xFF0284C7),
-          content: Text('📍 ${result.addressName} GPS로 이동했습니다. 지도를 확대하면 주변 분실물·보관함이 표시됩니다.'),
+          content: Text('📍 ${result.addressName} GPS로 이동했습니다. 지도를 확대해 아이콘을 눌러보세요.'),
         ),
       );
     } finally {
@@ -683,6 +688,16 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(newlyRegisteredItemIdProvider, (prev, next) {
+      if (next != null && next != prev && mounted) {
+        setState(() {
+          _focusedItem = null;
+          _focusedLocker = null;
+          _isPreviewCardDismissed = false;
+        });
+      }
+    });
+
     final items = ref.watch(itemsProvider);
     final filteredItems = _selectedFilter == null ? items : items.where((i) => i.type == _selectedFilter).toList();
     final currentLocationAsync = ref.watch(currentLocationProvider);
@@ -707,8 +722,14 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
         sortedFilteredItems.where((i) => i.type == ItemType.lost).firstOrNull ??
         sortedFilteredItems.firstOrNull;
 
-    final mapCenterLat = _focusedItem?.latitude ?? newlyRegisteredItem?.latitude ?? myLocation.latitude;
-    final mapCenterLng = _focusedItem?.longitude ?? newlyRegisteredItem?.longitude ?? myLocation.longitude;
+    final mapCenterLat = _focusedLocker?.latitude ??
+        _focusedItem?.latitude ??
+        newlyRegisteredItem?.latitude ??
+        myLocation.latitude;
+    final mapCenterLng = _focusedLocker?.longitude ??
+        _focusedItem?.longitude ??
+        newlyRegisteredItem?.longitude ??
+        myLocation.longitude;
     final areaLockers = StorageLockerData.getLockersForArea(
       mapCenterLat,
       mapCenterLng,
@@ -717,6 +738,11 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
 
     final isMobile = MediaQuery.sizeOf(context).width < 600;
     final isPanelExpanded = _searchPanelExpandedOverride ?? !isMobile;
+    final effectiveShowCard = !_isPreviewCardDismissed ||
+        (newlyRegisteredItem != null &&
+            _focusedItem == null &&
+            _focusedLocker == null &&
+            _dismissedNewlyId != newlyRegisteredItem.id);
 
     return Scaffold(
       appBar: AppBar(
@@ -791,16 +817,22 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                     if (found != null) {
                       setState(() {
                         _focusedItem = found;
+                        _focusedLocker = null;
                         _isPreviewCardDismissed = false;
+                        if (isMobile) _searchPanelExpandedOverride = false;
                       });
-                      _showInstantOwnerFinderMatchDialog(context, ref, found);
                     }
                   },
                   onLockerTap: (lockerId) {
                     if (_openModalCount > 0) return;
                     final locker = areaLockers.where((l) => l.id == lockerId).firstOrNull;
                     if (locker != null) {
-                      _showLockerDetailDialog(context, locker);
+                      setState(() {
+                        _focusedLocker = locker;
+                        _focusedItem = null;
+                        _isPreviewCardDismissed = false;
+                        if (isMobile) _searchPanelExpandedOverride = false;
+                      });
                     }
                   },
                 ),
@@ -1167,8 +1199,148 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
             ),
           ),
 
-          // 하단 선택된 마커 미리보기 카드 (닫기 버튼이 카드 안쪽 상단 헤더에 안전하게 고정됨)
-          if (activeItem != null && !_isPreviewCardDismissed) ...[
+          // 하단 선택된 아이콘 상세 카드 (보관함 아이콘 또는 분실·습득물 아이콘 클릭 시에만 표시)
+          if (effectiveShowCard && _focusedLocker != null) ...[
+            Positioned(
+              bottom: 10,
+              left: 12,
+              right: 12,
+              child: Builder(builder: (context) {
+                final locker = _focusedLocker!;
+                return Card(
+                  elevation: 8,
+                  margin: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  child: Padding(
+                    padding: EdgeInsets.all(isMobile ? 12 : 14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFE0F2FE),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '${locker.iconEmoji} ${locker.category}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF0369A1),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Material(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(14),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => setState(() {
+                                  _isPreviewCardDismissed = true;
+                                  _focusedLocker = null;
+                                }),
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  child: Text(
+                                    '닫기 ✕',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          locker.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 14 : 15),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '📍 ${locker.address}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5, color: AppColors.textPrimary),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '🕒 ${locker.operatingHours} · ${locker.availableSlots}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF0369A1)),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                icon: const Icon(Icons.map_rounded, size: 15, color: Color(0xFF3C1E1E)),
+                                label: const Text(
+                                  '카카오맵 길찾기',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF3C1E1E)),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFFEE500),
+                                  minimumSize: Size(0, isMobile ? 38 : 42),
+                                ),
+                                onPressed: () async {
+                                  final title = Uri.encodeComponent('${locker.iconEmoji} ${locker.name}');
+                                  final url = Uri.parse(
+                                    'https://map.kakao.com/link/map/$title,${locker.latitude},${locker.longitude}',
+                                  );
+                                  if (await canLaunchUrl(url)) {
+                                    await launchUrl(url, mode: LaunchMode.externalApplication);
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                icon: const Icon(Icons.public, size: 15, color: Color(0xFF15803D)),
+                                label: const Text(
+                                  '구글맵 보기',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: Color(0xFF15803D)),
+                                  minimumSize: Size(0, isMobile ? 38 : 42),
+                                ),
+                                onPressed: () async {
+                                  final url = Uri.parse(
+                                    'https://www.google.com/maps/search/?api=1&query=${locker.latitude},${locker.longitude}',
+                                  );
+                                  if (await canLaunchUrl(url)) {
+                                    await launchUrl(url, mode: LaunchMode.externalApplication);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ] else if (effectiveShowCard && activeItem != null) ...[
             Positioned(
               bottom: 10,
               left: 12,
@@ -1248,7 +1420,10 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                               borderRadius: BorderRadius.circular(14),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(14),
-                                onTap: () => setState(() => _isPreviewCardDismissed = true),
+                                onTap: () => setState(() {
+                                  _isPreviewCardDismissed = true;
+                                  _dismissedNewlyId = newlyRegisteredItem?.id;
+                                }),
                                 child: const Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                                   child: Text(
@@ -1396,25 +1571,28 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                 );
               }),
             ),
-          ] else if (_isPreviewCardDismissed && sortedFilteredItems.isNotEmpty) ...[
+          ] else if (sortedFilteredItems.isNotEmpty) ...[
             Positioned(
-              bottom: 16,
+              bottom: 14,
               left: 0,
               right: 0,
               child: Center(
                 child: ElevatedButton.icon(
-                  icon: const Icon(Icons.layers_rounded, size: 17, color: Colors.white),
+                  icon: const Icon(Icons.touch_app_rounded, size: 16, color: Colors.white),
                   label: Text(
-                    '물품 카드 다시 보기 (${sortedFilteredItems.length})',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.white),
+                    '아이콘 터치 · 목록 보기 (${sortedFilteredItems.length})',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: const Color(0xFF0F172A).withValues(alpha: 0.88),
                     elevation: 6,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                   ),
-                  onPressed: () => setState(() => _isPreviewCardDismissed = false),
+                  onPressed: () => setState(() {
+                    _focusedLocker = null;
+                    _isPreviewCardDismissed = false;
+                  }),
                 ),
               ),
             ),
