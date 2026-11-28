@@ -228,7 +228,10 @@ class _SafeChatModalState extends ConsumerState<_SafeChatModal> {
                   icon: const Icon(Icons.refresh, size: 20),
                   onPressed: () => ref.read(chatMessagesProvider(_effectiveRoomId).notifier).refresh(),
                 ),
-                IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(context, rootNavigator: true).maybePop(),
+                ),
               ],
             ),
             const Divider(height: 16),

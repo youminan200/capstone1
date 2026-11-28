@@ -547,6 +547,43 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
   bool _isSearchingRegion = false;
   int _mapInitialZoom = 14;
   String _selectedProvinceCode = 'ALL';
+  bool? _searchPanelExpandedOverride;
+
+  Widget _buildMapPill({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    Color selectedBg = const Color(0xFF0284C7),
+    Color? unselectedBg,
+    Color selectedFg = Colors.white,
+  }) {
+    return Material(
+      color: selected ? selectedBg : (unselectedBg ?? Colors.white.withValues(alpha: 0.96)),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? selectedBg : const Color(0xFFCBD5E1),
+            ),
+          ),
+          child: Text(
+            label,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+              color: selected ? selectedFg : AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -565,12 +602,16 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
   }
 
   void _selectSubRegion(String provinceCode, LocationData loc) {
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     ref.read(currentLocationProvider.notifier).setManualLocation(loc);
     setState(() {
       _selectedProvinceCode = provinceCode;
       _focusedItem = null;
       _isPreviewCardDismissed = false;
       _mapInitialZoom = 14;
+      if (isMobile) {
+        _searchPanelExpandedOverride = false;
+      }
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -583,8 +624,12 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
   Future<void> _handleRegionSearch() async {
     final query = _regionSearchCtrl.text.trim();
     if (query.isEmpty || _isSearchingRegion) return;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     if (query.contains('전지역') || query.contains('전국') || query.contains('대한민국')) {
       _selectProvince(LocationService.provinceGroups.first);
+      if (isMobile && mounted) {
+        setState(() => _searchPanelExpandedOverride = false);
+      }
       FocusScope.of(context).unfocus();
       return;
     }
@@ -607,6 +652,9 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
         _focusedItem = null;
         _isPreviewCardDismissed = false;
         _mapInitialZoom = 14;
+        if (isMobile) {
+          _searchPanelExpandedOverride = false;
+        }
       });
       FocusScope.of(context).unfocus();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -666,6 +714,9 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
       mapCenterLng,
       regionName: myLocation.addressName,
     );
+
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final isPanelExpanded = _searchPanelExpandedOverride ?? !isMobile;
 
     return Scaffold(
       appBar: AppBar(
@@ -733,7 +784,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                   lockers: _showLockers ? areaLockers : const [],
                   mapProvider: _mapProvider,
                   initialZoom: _mapInitialZoom,
-                  interactive: _openModalCount == 0,
+                  interactive: _openModalCount == 0 && !(isMobile && isPanelExpanded),
                   onMarkerTap: (itemId) {
                     if (_openModalCount > 0) return;
                     final found = items.where((i) => i.id == itemId).firstOrNull;
@@ -755,341 +806,373 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                 ),
               ),
 
-          // 상단 현위치 안내 바 & 필터 칩바
+          // 상단 현위치 안내 바 & 접기 가능한 지역·필터 패널
           Positioned(
-            top: 16,
-            left: 16,
-            right: 16,
+            top: 10,
+            left: 12,
+            right: 12,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 현재 인식된 GPS 위치 정보 바 (터치 시 내 실제 위치 직접 변경 가능)
-                InkWell(
-                  onTap: () => _showLocationSelectSheet(context, ref, myLocation),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF4285F4).withValues(alpha: 0.4)),
-                      boxShadow: [
-                        BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 10, offset: const Offset(0, 3)),
-                      ],
+                // 1행: 항상 표시되는 컴팩트 현위치 + 지역·필터 열기/닫기 + 주변 보관소 버튼
+                Row(
+                  children: [
+                    Expanded(
+                      child: Material(
+                        color: Colors.white.withValues(alpha: 0.96),
+                        borderRadius: BorderRadius.circular(12),
+                        elevation: 3,
+                        child: InkWell(
+                          onTap: () => _showLocationSelectSheet(context, ref, myLocation),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFF4285F4).withValues(alpha: 0.35)),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.near_me, size: 15, color: Color(0xFF4285F4)),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    myLocation.addressName,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const Icon(Icons.keyboard_arrow_down, size: 17, color: AppColors.textSecondary),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.near_me, size: 16, color: Color(0xFF4285F4)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(width: 6),
+                    Material(
+                      color: isPanelExpanded ? const Color(0xFF0F172A) : Colors.white.withValues(alpha: 0.96),
+                      borderRadius: BorderRadius.circular(12),
+                      elevation: 3,
+                      child: InkWell(
+                        onTap: () => setState(() => _searchPanelExpandedOverride = !isPanelExpanded),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isPanelExpanded ? const Color(0xFF0F172A) : const Color(0xFFBAE6FD),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                '카카오맵 현위치: ${myLocation.addressName}',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              Icon(
+                                isPanelExpanded ? Icons.keyboard_arrow_up : Icons.tune_rounded,
+                                size: 15,
+                                color: isPanelExpanded ? Colors.white : const Color(0xFF0284C7),
                               ),
-                              const Text(
-                                '터치하여 위치 변경 / 지도 위 분실물·습득물 마커를 눌러 보관 위치 확인',
-                                style: TextStyle(fontSize: 10, color: AppColors.primary),
+                              const SizedBox(width: 4),
+                              Text(
+                                isPanelExpanded ? '접기' : '지역·필터',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: isPanelExpanded ? Colors.white : const Color(0xFF0284C7),
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        const Icon(Icons.keyboard_arrow_down, size: 18, color: AppColors.textSecondary),
-                      ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Material(
+                      color: Colors.white.withValues(alpha: 0.96),
+                      borderRadius: BorderRadius.circular(12),
+                      elevation: 3,
+                      child: InkWell(
+                        onTap: () => _showNearbyLockersSheet(context, myLocation, areaLockers),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                          ),
+                          child: const Text('🔐', style: TextStyle(fontSize: 14)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                // 확장 패널: 지역 검색 + 1순위/2순위 시·도 + 필터 칩
+                if (isPanelExpanded) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+                    ),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.97),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFBAE6FD)),
+                      boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 4))],
+                    ),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (isMobile) ...[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  '전국 지역 검색 · 필터',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                                ),
+                                InkWell(
+                                  onTap: () => setState(() => _searchPanelExpandedOverride = false),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: const Text(
+                                      '닫기 ✕',
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                          // 검색 입력창 + 버튼
+                          Row(
+                            children: [
+                              const Icon(Icons.search, size: 17, color: Color(0xFF0284C7)),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: TextField(
+                                  controller: _regionSearchCtrl,
+                                  textInputAction: TextInputAction.search,
+                                  onSubmitted: (_) => _handleRegionSearch(),
+                                  style: const TextStyle(fontSize: 12.5),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(vertical: 6),
+                                    border: InputBorder.none,
+                                    hintText: '지역·역 검색 (전지역, 전북, 안동, 원주...)',
+                                    hintStyle: TextStyle(fontSize: 11.5, color: Colors.black45),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0284C7),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  minimumSize: const Size(0, 30),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: _isSearchingRegion ? null : _handleRegionSearch,
+                                child: _isSearchingRegion
+                                    ? const SizedBox(
+                                        width: 13,
+                                        height: 13,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                      )
+                                    : const Text('검색', style: TextStyle(fontSize: 11.5)),
+                              ),
+                              const SizedBox(width: 4),
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+                                  minimumSize: const Size(0, 30),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () {
+                                  ref.read(currentLocationProvider.notifier).refreshLocation();
+                                  setState(() {
+                                    _selectedProvinceCode = 'ALL';
+                                    _focusedItem = null;
+                                    _mapInitialZoom = 14;
+                                    if (isMobile) _searchPanelExpandedOverride = false;
+                                  });
+                                },
+                                child: const Text('📍 GPS', style: TextStyle(fontSize: 11)),
+                              ),
+                              const SizedBox(width: 4),
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+                                  minimumSize: const Size(0, 30),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () {
+                                  _selectProvince(LocationService.provinceGroups.first);
+                                  if (isMobile) {
+                                    setState(() => _searchPanelExpandedOverride = false);
+                                  }
+                                },
+                                child: const Text('🇰🇷 전지역', style: TextStyle(fontSize: 11)),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 12),
+                          // 1순위: 전지역 및 17개 시·도 선택 바 (잘림 없음)
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0F172A),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Text(
+                                    '1순위',
+                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                ...LocationService.provinceGroups.map((group) {
+                                  final isSelected = _selectedProvinceCode == group.code;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: _buildMapPill(
+                                      label: group.code == 'ALL' ? group.label : group.shortLabel,
+                                      selected: isSelected,
+                                      onTap: () => _selectProvince(group),
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ),
+                          ),
+                          // 2순위: 선택된 시·도의 주변 지역 바
+                          if (_selectedProvinceCode != 'ALL') ...[
+                            const SizedBox(height: 6),
+                            Builder(builder: (context) {
+                              final activeGroup = LocationService.getProvinceGroup(_selectedProvinceCode);
+                              final subs = activeGroup.subRegions;
+                              return SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '2순위 ${activeGroup.shortLabel}',
+                                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    ...subs.map((sub) {
+                                      final parts = sub.addressName.split(' ');
+                                      final shortCity = parts.length >= 2 ? parts[1] : sub.addressName;
+                                      final isSelected = myLocation.addressName == sub.addressName;
+                                      return Padding(
+                                        padding: const EdgeInsets.only(right: 6),
+                                        child: _buildMapPill(
+                                          label: '📍 $shortCity',
+                                          selected: isSelected,
+                                          selectedBg: AppColors.primary,
+                                          onTap: () => _selectSubRegion(activeGroup.code, sub),
+                                        ),
+                                      );
+                                    }),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                          const SizedBox(height: 6),
+                          // 필터 및 도구 바 (잘림 없음)
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                _buildMapPill(
+                                  label: '전체 (${items.length})',
+                                  selected: _selectedFilter == null,
+                                  selectedBg: AppColors.primary,
+                                  onTap: () => setState(() => _selectedFilter = null),
+                                ),
+                                const SizedBox(width: 6),
+                                _buildMapPill(
+                                  label: '습득 (${items.where((i) => i.type == ItemType.found).length})',
+                                  selected: _selectedFilter == ItemType.found,
+                                  selectedBg: const Color(0xFF15803D),
+                                  onTap: () => setState(() => _selectedFilter = ItemType.found),
+                                ),
+                                const SizedBox(width: 6),
+                                _buildMapPill(
+                                  label: '분실 (${items.where((i) => i.type == ItemType.lost).length})',
+                                  selected: _selectedFilter == ItemType.lost,
+                                  selectedBg: const Color(0xFFC62828),
+                                  onTap: () => setState(() => _selectedFilter = ItemType.lost),
+                                ),
+                                const SizedBox(width: 6),
+                                _buildMapPill(
+                                  label: '🔐 보관함 (${areaLockers.length})',
+                                  selected: _showLockers,
+                                  selectedBg: const Color(0xFF0284C7),
+                                  onTap: () => setState(() => _showLockers = !_showLockers),
+                                ),
+                                const SizedBox(width: 6),
+                                _buildMapPill(
+                                  label: '주변 보관소 찾기',
+                                  selected: false,
+                                  onTap: () => _showNearbyLockersSheet(context, myLocation, areaLockers),
+                                ),
+                                const SizedBox(width: 6),
+                                _buildMapPill(
+                                  label: _mapProvider == 'kakao' ? '🗺️ 카카오맵 모드' : '🌐 구글맵 모드',
+                                  selected: true,
+                                  selectedBg: _mapProvider == 'kakao' ? const Color(0xFFFEE500) : const Color(0xFF15803D),
+                                  selectedFg: _mapProvider == 'kakao' ? const Color(0xFF3C1E1E) : Colors.white,
+                                  onTap: () {
+                                    setState(() {
+                                      _mapProvider = _mapProvider == 'kakao' ? 'google' : 'kakao';
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                // 1순위 시·도 / 2순위 지역·역·동네 검색 바 (해당 지역 GPS 스냅)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.96),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFBAE6FD)),
-                    boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 2))],
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.search, size: 18, color: Color(0xFF0284C7)),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: _regionSearchCtrl,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (_) => _handleRegionSearch(),
-                          style: const TextStyle(fontSize: 13),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            contentPadding: EdgeInsets.symmetric(vertical: 6),
-                            border: InputBorder.none,
-                            hintText: '1순위 시·도 / 2순위 지역 검색 (예: 전지역, 전북, 안동, 영주, 원주, 제천, 구미)',
-                            hintStyle: TextStyle(fontSize: 12, color: Colors.black45),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF0284C7),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          minimumSize: const Size(0, 32),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: _isSearchingRegion ? null : _handleRegionSearch,
-                        child: _isSearchingRegion
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Text('검색', style: TextStyle(fontSize: 12)),
-                      ),
-                      const SizedBox(width: 4),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                          minimumSize: const Size(0, 32),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () {
-                          ref.read(currentLocationProvider.notifier).refreshLocation();
-                          setState(() {
-                            _selectedProvinceCode = 'ALL';
-                            _focusedItem = null;
-                            _mapInitialZoom = 14;
-                          });
-                        },
-                        child: const Text('📍 내 GPS', style: TextStyle(fontSize: 11)),
-                      ),
-                      const SizedBox(width: 4),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                          minimumSize: const Size(0, 32),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () => _selectProvince(LocationService.provinceGroups.first),
-                        child: const Text('🇰🇷 전지역', style: TextStyle(fontSize: 11)),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 6),
-                // 1순위: 전지역 및 17개 시·도 선택 바
-                SizedBox(
-                  height: 34,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: LocationService.provinceGroups.length + 1,
-                    separatorBuilder: (_, __) => const SizedBox(width: 6),
-                    itemBuilder: (context, idx) {
-                      if (idx == 0) {
-                        return Container(
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF0F172A),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Text(
-                            '1순위',
-                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
-                          ),
-                        );
-                      }
-                      final group = LocationService.provinceGroups[idx - 1];
-                      final isSelected = _selectedProvinceCode == group.code;
-                      return ChoiceChip(
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        label: Text(
-                          group.code == 'ALL' ? group.label : group.shortLabel,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            color: isSelected ? Colors.white : AppColors.textPrimary,
-                          ),
-                        ),
-                        selected: isSelected,
-                        selectedColor: const Color(0xFF0284C7),
-                        backgroundColor: Colors.white.withValues(alpha: 0.95),
-                        onSelected: (_) => _selectProvince(group),
-                      );
-                    },
-                  ),
-                ),
-                // 2순위: 선택된 시·도의 주변 지역(시·군·구/주요 역) 바
-                if (_selectedProvinceCode != 'ALL') ...[
-                  const SizedBox(height: 6),
-                  Builder(builder: (context) {
-                    final activeGroup = LocationService.getProvinceGroup(_selectedProvinceCode);
-                    final subs = activeGroup.subRegions;
-                    return SizedBox(
-                      height: 34,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: subs.length + 1,
-                        separatorBuilder: (_, __) => const SizedBox(width: 6),
-                        itemBuilder: (context, idx) {
-                          if (idx == 0) {
-                            return Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: AppColors.primary,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '2순위 ${activeGroup.shortLabel}',
-                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
-                            );
-                          }
-                          final sub = subs[idx - 1];
-                          final parts = sub.addressName.split(' ');
-                          final shortCity = parts.length >= 2 ? parts[1] : sub.addressName;
-                          final isSelected = myLocation.addressName == sub.addressName;
-                          return ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            backgroundColor: isSelected
-                                ? AppColors.primary
-                                : Colors.white.withValues(alpha: 0.95),
-                            avatar: Icon(
-                              Icons.place,
-                              size: 13,
-                              color: isSelected ? Colors.white : const Color(0xFF0284C7),
-                            ),
-                            label: Text(
-                              shortCity,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                color: isSelected ? Colors.white : AppColors.textPrimary,
-                              ),
-                            ),
-                            onPressed: () => _selectSubRegion(activeGroup.code, sub),
-                          );
-                        },
-                      ),
-                    );
-                  }),
                 ],
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      FilterChip(
-                        label: Text('전체 (${items.length})'),
-                        selected: _selectedFilter == null,
-                        onSelected: (_) => setState(() => _selectedFilter = null),
-                        selectedColor: AppColors.primaryContainer,
-                      ),
-                      const SizedBox(width: 8),
-                      FilterChip(
-                        label: Text('습득·보관중 (${items.where((i) => i.type == ItemType.found).length})'),
-                        selected: _selectedFilter == ItemType.found,
-                        onSelected: (_) => setState(() => _selectedFilter = ItemType.found),
-                        selectedColor: const Color(0xFFE8F5E9),
-                      ),
-                      const SizedBox(width: 8),
-                      FilterChip(
-                        label: Text('분실물 (${items.where((i) => i.type == ItemType.lost).length})'),
-                        selected: _selectedFilter == ItemType.lost,
-                        onSelected: (_) => setState(() => _selectedFilter = ItemType.lost),
-                        selectedColor: const Color(0xFFFFEBEE),
-                      ),
-                      const SizedBox(width: 8),
-                      FilterChip(
-                        label: Text('🔐 보관함 (${areaLockers.length})'),
-                        selected: _showLockers,
-                        onSelected: (val) => setState(() => _showLockers = val),
-                        selectedColor: const Color(0xFFE0F2FE),
-                      ),
-                      const SizedBox(width: 8),
-                      ActionChip(
-                        avatar: const Icon(Icons.lock_outline, size: 16, color: Color(0xFF0284C7)),
-                        label: const Text('주변 보관소 찾기'),
-                        backgroundColor: Colors.white,
-                        onPressed: () => _showNearbyLockersSheet(context, myLocation, areaLockers),
-                      ),
-                      const SizedBox(width: 8),
-                      ActionChip(
-                        backgroundColor: _mapProvider == 'kakao' ? const Color(0xFFFEE500) : const Color(0xFFDCFCE7),
-                        label: Text(
-                          _mapProvider == 'kakao' ? '🗺️ 카카오맵 모드' : '🌐 구글맵 모드',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                            color: _mapProvider == 'kakao' ? const Color(0xFF3C1E1E) : const Color(0xFF15803D),
-                          ),
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _mapProvider = _mapProvider == 'kakao' ? 'google' : 'kakao';
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // 지도 위에서 바로 선택할 수 있는 주변 물품 가로 리스트
-                SizedBox(
-                  height: 36,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: sortedFilteredItems.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 6),
-                    itemBuilder: (context, idx) {
-                      final it = sortedFilteredItems[idx];
-                      final isSelected = activeItem?.id == it.id;
-                      return ActionChip(
-                        backgroundColor: isSelected
-                            ? AppColors.primary
-                            : Colors.white.withValues(alpha: 0.95),
-                        avatar: Icon(
-                          it.type == ItemType.found ? Icons.inventory_2 : Icons.help_outline,
-                          size: 14,
-                          color: isSelected
-                              ? Colors.white
-                              : (it.type == ItemType.found ? const Color(0xFF0F9D58) : const Color(0xFFDB4437)),
-                        ),
-                        label: Text(
-                          '${it.type == ItemType.lost ? "[분실]" : "[습득]"} ${it.title}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isSelected ? Colors.white : AppColors.textPrimary,
-                          ),
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _focusedItem = it;
-                            _isPreviewCardDismissed = false;
-                            _mapInitialZoom = 15;
-                          });
-                        },
-                      );
-                    },
-                  ),
-                ),
               ],
             ),
           ),
 
-          // 하단 선택된 마커 미리보기 카드 (잊어버린 물건/발견된 물건 사진 + 현위치로부터 거리 + 어디서 발견/보관중인지 상시 표시)
+          // 하단 선택된 마커 미리보기 카드 (닫기 버튼이 카드 안쪽 상단 헤더에 안전하게 고정됨)
           if (activeItem != null && !_isPreviewCardDismissed) ...[
             Positioned(
-              bottom: 16,
-              left: 16,
-              right: 16,
+              bottom: 10,
+              left: 12,
+              right: 12,
               child: Builder(builder: (context) {
                 final distMeters = LocationService.getDistanceBetween(
                   myLocation.latitude,
@@ -1100,175 +1183,176 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                 final distStr = distMeters < 1000
                     ? '${distMeters.toInt()}m'
                     : '${(distMeters / 1000).toStringAsFixed(1)}km';
-                final currentIdx = sortedFilteredItems.indexWhere((i) => i.id == activeItem.id);
+                final rawIdx = sortedFilteredItems.indexWhere((i) => i.id == activeItem.id);
+                final currentIdx = rawIdx >= 0 ? rawIdx : 0;
+                final thumbSize = isMobile ? 60.0 : 82.0;
 
                 return Card(
                   elevation: 8,
+                  margin: EdgeInsets.zero,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   child: Padding(
-                    padding: const EdgeInsets.all(14),
+                    padding: EdgeInsets.all(isMobile ? 10 : 14),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // 카드 최상단 전용 헤더: 좌측 뱃지/거리/다음물건 + 우측 고정 닫기 버튼 (절대 잘리지 않음)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  activeItem.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEDE7F6),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        distStr,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                      ),
+                                    ),
+                                  ),
+                                  if (sortedFilteredItems.length > 1) ...[
+                                    const SizedBox(width: 6),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () {
+                                        final nextIdx = (currentIdx + 1) % sortedFilteredItems.length;
+                                        setState(() {
+                                          _focusedItem = sortedFilteredItems[nextIdx];
+                                          _mapInitialZoom = 14;
+                                        });
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                        child: Text(
+                                          '다음 (${currentIdx + 1}/${sortedFilteredItems.length}) ▸',
+                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            Material(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(14),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => setState(() => _isPreviewCardDismissed = true),
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  child: Text(
+                                    '닫기 ✕',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: isMobile ? 8 : 10),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // 발견/분실 물건 현장 실물 사진 썸네일 (터치 시 크게 보기)
                             GestureDetector(
                               onTap: () => _showPhotoZoomDialog(context, activeItem),
                               child: Stack(
                                 children: [
                                   ClipRRect(
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius: BorderRadius.circular(10),
                                     child: SizedBox(
-                                      width: 86,
-                                      height: 86,
+                                      width: thumbSize,
+                                      height: thumbSize,
                                       child: AppItemImage(
                                         imageUrl: activeItem.imageUrl,
                                         category: activeItem.category,
-                                        width: 86,
-                                        height: 86,
+                                        width: thumbSize,
+                                        height: thumbSize,
                                       ),
                                     ),
                                   ),
                                   Positioned(
-                                    bottom: 4,
-                                    right: 4,
+                                    bottom: 3,
+                                    right: 3,
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                                       decoration: BoxDecoration(
                                         color: Colors.black.withValues(alpha: 0.65),
-                                        borderRadius: BorderRadius.circular(6),
+                                        borderRadius: BorderRadius.circular(5),
                                       ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.zoom_in, size: 11, color: Colors.white),
-                                          SizedBox(width: 2),
-                                          Text('사진확대', style: TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold)),
-                                        ],
-                                      ),
+                                      child: const Icon(Icons.zoom_in, size: 12, color: Colors.white),
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
-                                    children: [
-                                      activeItem.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFEDE7F6),
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                        child: Text(
-                                          '내 위치서 $distStr',
-                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
-                                        ),
-                                      ),
-                                      const Spacer(),
-                                      if (filteredItems.length > 1)
-                                        TextButton.icon(
-                                          style: TextButton.styleFrom(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                            minimumSize: Size.zero,
-                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                          ),
-                                          icon: const Icon(Icons.skip_next_rounded, size: 16, color: AppColors.primary),
-                                          label: Text(
-                                            '다음 물건 (${currentIdx + 1}/${filteredItems.length})',
-                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
-                                          ),
-                                          onPressed: () {
-                                            final nextIdx = (currentIdx + 1) % filteredItems.length;
-                                            setState(() => _focusedItem = filteredItems[nextIdx]);
-                                          },
-                                        ),
-                                      IconButton(
-                                        icon: const Icon(Icons.close, size: 18, color: AppColors.textSecondary),
-                                        tooltip: '카드 닫기',
-                                        padding: const EdgeInsets.all(2),
-                                        constraints: const BoxConstraints(),
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () => setState(() => _isPreviewCardDismissed = true),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
                                   Text(
                                     activeItem.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 13.5 : 15),
                                   ),
-                                  const SizedBox(height: 4),
+                                  const SizedBox(height: 3),
                                   Row(
                                     children: [
-                                      const Icon(Icons.place, size: 14, color: AppColors.error),
+                                      const Icon(Icons.place, size: 13, color: AppColors.error),
                                       const SizedBox(width: 3),
                                       Expanded(
                                         child: Text(
-                                          '${activeItem.type == ItemType.found ? "발견 장소" : "분실 장소"}: ${activeItem.locationName}',
+                                          activeItem.locationName,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                                         ),
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    activeItem.description,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                  if (!isMobile && activeItem.description.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      activeItem.description,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF0FDF4),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                                    ),
+                                    child: Text(
+                                      '📍 ${activeItem.custodyLocation.isNotEmpty ? activeItem.custodyLocation : activeItem.displayCustodyInfo}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534)),
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0FDF4),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFBBF7D0)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.verified_user_outlined, size: 15, color: Color(0xFF15803D)),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      '현재 보관/소지 현황: ${activeItem.custodyType.label} (${activeItem.userName})',
-                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '📍 현재 보관처: ${activeItem.custodyLocation.isNotEmpty ? activeItem.custodyLocation : activeItem.locationName}',
-                                style: const TextStyle(fontSize: 12, color: Color(0xFF166534)),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
+                        SizedBox(height: isMobile ? 8 : 10),
                         Row(
                           children: [
                             Expanded(
@@ -1276,7 +1360,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                 icon: const Icon(Icons.photo_camera_back_outlined, size: 15),
                                 label: const Text('사진확대', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                                 style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 42),
+                                  minimumSize: Size(0, isMobile ? 38 : 42),
                                   padding: const EdgeInsets.symmetric(horizontal: 6),
                                 ),
                                 onPressed: () => _showPhotoZoomDialog(context, activeItem),
@@ -1286,18 +1370,18 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                             Expanded(
                               flex: 2,
                               child: ElevatedButton.icon(
-                                icon: const Icon(Icons.verified_rounded, size: 17, color: Colors.white),
+                                icon: const Icon(Icons.verified_rounded, size: 16, color: Colors.white),
                                 label: Text(
                                   activeItem.type == ItemType.found
-                                      ? '내 물건 찾음! 등록자(${activeItem.userName})와 즉시 매칭'
-                                      : '이 물건 발견! 주인(${activeItem.userName})과 즉시 매칭',
+                                      ? '등록자(${activeItem.userName})와 즉시 매칭'
+                                      : '주인(${activeItem.userName})과 즉시 매칭',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white),
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white),
                                 ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.primary,
-                                  minimumSize: const Size(0, 42),
+                                  minimumSize: Size(0, isMobile ? 38 : 42),
                                   padding: const EdgeInsets.symmetric(horizontal: 10),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                 ),
@@ -1312,7 +1396,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                 );
               }),
             ),
-          ] else if (_isPreviewCardDismissed && filteredItems.isNotEmpty) ...[
+          ] else if (_isPreviewCardDismissed && sortedFilteredItems.isNotEmpty) ...[
             Positioned(
               bottom: 16,
               left: 0,
@@ -1321,7 +1405,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                 child: ElevatedButton.icon(
                   icon: const Icon(Icons.layers_rounded, size: 17, color: Colors.white),
                   label: Text(
-                    '물품 카드 다시 보기 (${filteredItems.length})',
+                    '물품 카드 다시 보기 (${sortedFilteredItems.length})',
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                   style: ElevatedButton.styleFrom(
