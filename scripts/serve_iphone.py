@@ -80,7 +80,8 @@ def print_qr(text):
 def main():
     port = 5050
     ip = get_wifi_ip()
-    web_dir = Path("build/web").resolve()
+    root_dir = Path(__file__).resolve().parent.parent
+    web_dir = (root_dir / "build" / "web").resolve()
 
     if not web_dir.exists():
         safe_print("[ERROR] build/web folder not found.")

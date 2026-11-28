@@ -417,4 +417,4 @@ if __name__ == '__main__':
     print("👉 관리자 대시보드 홈페이지: http://localhost:5000/admin")
     print("👉 API 엔드포인트: http://0.0.0.0:5000")
     print("=" * 60)
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
