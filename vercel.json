@@ -1,15 +1,13 @@
 {
   "version": 2,
   "outputDirectory": "build/web",
-  "cleanUrls": false,
-  "rewrites": [
+  "routes": [
     {
-      "source": "/kakao_map.html",
-      "destination": "/kakao_map.html"
+      "handle": "filesystem"
     },
     {
-      "source": "/(.*)",
-      "destination": "/index.html"
+      "src": "/(.*)",
+      "dest": "/index.html"
     }
   ]
 }
