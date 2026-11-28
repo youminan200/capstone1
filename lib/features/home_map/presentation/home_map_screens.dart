@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
+import 'package:findy_app/core/utils/external_map_launcher.dart';
 import 'package:findy_app/core/utils/location_service.dart';
 import 'package:findy_app/core/utils/locker_locations.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
@@ -767,14 +767,19 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
               backgroundColor: const Color(0xFFFEE500),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             ),
-            onPressed: () async {
-              final targetLat = _focusedItem?.latitude ?? myLocation.latitude;
-              final targetLng = _focusedItem?.longitude ?? myLocation.longitude;
-              final targetTitle = Uri.encodeComponent(_focusedItem?.title ?? myLocation.addressName);
-              final url = Uri.parse('https://map.kakao.com/link/map/$targetTitle,$targetLat,$targetLng');
-              if (await canLaunchUrl(url)) {
-                await launchUrl(url, mode: LaunchMode.externalApplication);
-              }
+            onPressed: () {
+              final targetLat = _focusedLocker?.latitude ?? _focusedItem?.latitude ?? myLocation.latitude;
+              final targetLng = _focusedLocker?.longitude ?? _focusedItem?.longitude ?? myLocation.longitude;
+              final targetName = _focusedLocker != null
+                  ? _focusedLocker!.name
+                  : (_focusedItem != null
+                      ? (_focusedItem!.locationName.isNotEmpty ? _focusedItem!.locationName : _focusedItem!.title)
+                      : myLocation.addressName);
+              ExternalMapLauncher.openKakaoDirections(
+                name: targetName,
+                lat: targetLat,
+                lng: targetLng,
+              );
             },
           ),
           const SizedBox(width: 4),
@@ -799,51 +804,17 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
           ),
         ],
       ),
-      body: Stack(
+      body: Column(
         children: [
-              // 실제 Google/Kakao Maps 타일 뷰 (인터랙티브 웹/모바일 맵)
-              Positioned.fill(
-                child: KakaoMapView(
-                  latitude: mapCenterLat,
-                  longitude: mapCenterLng,
-                  items: sortedFilteredItems,
-                  lockers: _showLockers ? areaLockers : const [],
-                  mapProvider: _mapProvider,
-                  initialZoom: _mapInitialZoom,
-                  interactive: _openModalCount == 0 && !(isMobile && isPanelExpanded),
-                  onMarkerTap: (itemId) {
-                    if (_openModalCount > 0) return;
-                    final found = items.where((i) => i.id == itemId).firstOrNull;
-                    if (found != null) {
-                      setState(() {
-                        _focusedItem = found;
-                        _focusedLocker = null;
-                        _isPreviewCardDismissed = false;
-                        if (isMobile) _searchPanelExpandedOverride = false;
-                      });
-                    }
-                  },
-                  onLockerTap: (lockerId) {
-                    if (_openModalCount > 0) return;
-                    final locker = areaLockers.where((l) => l.id == lockerId).firstOrNull;
-                    if (locker != null) {
-                      setState(() {
-                        _focusedLocker = locker;
-                        _focusedItem = null;
-                        _isPreviewCardDismissed = false;
-                        if (isMobile) _searchPanelExpandedOverride = false;
-                      });
-                    }
-                  },
-                ),
-              ),
-
-          // 상단 현위치 안내 바 & 접기 가능한 지역·필터 패널
-          Positioned(
-            top: 10,
-            left: 12,
-            right: 12,
+          // 상단 현위치 안내 바 & 접기 가능한 지역·필터 패널 (지도 iframe과 분리하여 모바일 터치 완벽 보장)
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF8FAFC),
+              border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+            ),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // 1행: 항상 표시되는 컴팩트 현위치 + 지역·필터 열기/닫기 + 주변 보관소 버튼
@@ -851,9 +822,9 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                   children: [
                     Expanded(
                       child: Material(
-                        color: Colors.white.withValues(alpha: 0.96),
+                        color: Colors.white,
                         borderRadius: BorderRadius.circular(12),
-                        elevation: 3,
+                        elevation: 1,
                         child: InkWell(
                           onTap: () => _showLocationSelectSheet(context, ref, myLocation),
                           borderRadius: BorderRadius.circular(12),
@@ -888,9 +859,9 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                     ),
                     const SizedBox(width: 6),
                     Material(
-                      color: isPanelExpanded ? const Color(0xFF0F172A) : Colors.white.withValues(alpha: 0.96),
+                      color: isPanelExpanded ? const Color(0xFF0F172A) : Colors.white,
                       borderRadius: BorderRadius.circular(12),
-                      elevation: 3,
+                      elevation: 1,
                       child: InkWell(
                         onTap: () => setState(() => _searchPanelExpandedOverride = !isPanelExpanded),
                         borderRadius: BorderRadius.circular(12),
@@ -926,9 +897,9 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                     ),
                     const SizedBox(width: 6),
                     Material(
-                      color: Colors.white.withValues(alpha: 0.96),
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(12),
-                      elevation: 3,
+                      elevation: 1,
                       child: InkWell(
                         onTap: () => _showNearbyLockersSheet(context, myLocation, areaLockers),
                         borderRadius: BorderRadius.circular(12),
@@ -950,14 +921,15 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                   const SizedBox(height: 8),
                   Container(
                     constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+                      maxHeight: MediaQuery.sizeOf(context).height *
+                          (isMobile ? (effectiveShowCard ? 0.25 : 0.36) : 0.32),
                     ),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.97),
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: const Color(0xFFBAE6FD)),
-                      boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 4))],
+                      boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))],
                     ),
                     child: SingleChildScrollView(
                       child: Column(
@@ -1199,152 +1171,197 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
             ),
           ),
 
-          // 하단 선택된 아이콘 상세 카드 (보관함 아이콘 또는 분실·습득물 아이콘 클릭 시에만 표시)
+          // 실제 Google/Kakao Maps 타일 뷰 (남은 화면 영역 전체 차지, UI와 겹치지 않음)
+          Expanded(
+            child: KakaoMapView(
+              latitude: mapCenterLat,
+              longitude: mapCenterLng,
+              items: sortedFilteredItems,
+              lockers: _showLockers ? areaLockers : const [],
+              mapProvider: _mapProvider,
+              initialZoom: _mapInitialZoom,
+              interactive: _openModalCount == 0,
+              onMarkerTap: (itemId) {
+                if (_openModalCount > 0) return;
+                final found = items.where((i) => i.id == itemId).firstOrNull;
+                if (found != null) {
+                  setState(() {
+                    _focusedItem = found;
+                    _focusedLocker = null;
+                    _isPreviewCardDismissed = false;
+                    if (isMobile) _searchPanelExpandedOverride = false;
+                  });
+                }
+              },
+              onLockerTap: (lockerId) {
+                if (_openModalCount > 0) return;
+                final locker = areaLockers.where((l) => l.id == lockerId).firstOrNull;
+                if (locker != null) {
+                  setState(() {
+                    _focusedLocker = locker;
+                    _focusedItem = null;
+                    _isPreviewCardDismissed = false;
+                    if (isMobile) _searchPanelExpandedOverride = false;
+                  });
+                }
+              },
+            ),
+          ),
+
+          // 하단 선택된 아이콘 상세 카드 (지도 iframe 밖에 배치하여 버튼 클릭 100% 보장)
           if (effectiveShowCard && _focusedLocker != null) ...[
-            Positioned(
-              bottom: 10,
-              left: 12,
-              right: 12,
+            Container(
+              width: double.infinity,
+              padding: EdgeInsets.fromLTRB(12, isMobile ? 10 : 12, 12, isMobile ? 10 : 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 10,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
               child: Builder(builder: (context) {
                 final locker = _focusedLocker!;
-                return Card(
-                  elevation: 8,
-                  margin: EdgeInsets.zero,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: Padding(
-                    padding: EdgeInsets.all(isMobile ? 12 : 14),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFE0F2FE),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '${locker.iconEmoji} ${locker.category}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF0369A1),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Material(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(14),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () => setState(() {
-                                  _isPreviewCardDismissed = true;
-                                  _focusedLocker = null;
-                                }),
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  child: Text(
-                                    '닫기 ✕',
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE0F2FE),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '${locker.iconEmoji} ${locker.category}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0369A1),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          locker.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 14 : 15),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '📍 ${locker.address}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, color: AppColors.textPrimary),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '🕒 ${locker.operatingHours} · ${locker.availableSlots}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF0369A1)),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                icon: const Icon(Icons.map_rounded, size: 15, color: Color(0xFF3C1E1E)),
-                                label: const Text(
-                                  '카카오맵 길찾기',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF3C1E1E)),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFFFEE500),
-                                  minimumSize: Size(0, isMobile ? 38 : 42),
-                                ),
-                                onPressed: () async {
-                                  final title = Uri.encodeComponent('${locker.iconEmoji} ${locker.name}');
-                                  final url = Uri.parse(
-                                    'https://map.kakao.com/link/map/$title,${locker.latitude},${locker.longitude}',
-                                  );
-                                  if (await canLaunchUrl(url)) {
-                                    await launchUrl(url, mode: LaunchMode.externalApplication);
-                                  }
-                                },
+                        Material(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(14),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => setState(() {
+                              _isPreviewCardDismissed = true;
+                              _focusedLocker = null;
+                            }),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              child: Text(
+                                '닫기 ✕',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                icon: const Icon(Icons.public, size: 15, color: Color(0xFF15803D)),
-                                label: const Text(
-                                  '구글맵 보기',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: Color(0xFF15803D)),
-                                  minimumSize: Size(0, isMobile ? 38 : 42),
-                                ),
-                                onPressed: () async {
-                                  final url = Uri.parse(
-                                    'https://www.google.com/maps/search/?api=1&query=${locker.latitude},${locker.longitude}',
-                                  );
-                                  if (await canLaunchUrl(url)) {
-                                    await launchUrl(url, mode: LaunchMode.externalApplication);
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
+                    const SizedBox(height: 6),
+                    Text(
+                      locker.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 14 : 15),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '📍 ${locker.address}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, color: AppColors.textPrimary),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '🕒 ${locker.operatingHours} · ${locker.availableSlots}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF0369A1)),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            icon: const Icon(Icons.directions_rounded, size: 16, color: Color(0xFF3C1E1E)),
+                            label: const Text(
+                              '카카오맵 길찾기',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF3C1E1E)),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFEE500),
+                              minimumSize: Size(0, isMobile ? 38 : 42),
+                            ),
+                            onPressed: () {
+                              ExternalMapLauncher.openKakaoDirections(
+                                name: locker.name,
+                                lat: locker.latitude,
+                                lng: locker.longitude,
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.public, size: 15, color: Color(0xFF15803D)),
+                            label: const Text(
+                              '구글맵 길찾기',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Color(0xFF15803D)),
+                              minimumSize: Size(0, isMobile ? 38 : 42),
+                            ),
+                            onPressed: () {
+                              ExternalMapLauncher.openGoogleDirections(
+                                lat: locker.latitude,
+                                lng: locker.longitude,
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 );
               }),
             ),
           ] else if (effectiveShowCard && activeItem != null) ...[
-            Positioned(
-              bottom: 10,
-              left: 12,
-              right: 12,
+            Container(
+              width: double.infinity,
+              padding: EdgeInsets.fromLTRB(12, isMobile ? 10 : 12, 12, isMobile ? 10 : 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 10,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
               child: Builder(builder: (context) {
                 final distMeters = LocationService.getDistanceBetween(
                   myLocation.latitude,
@@ -1357,225 +1374,238 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                     : '${(distMeters / 1000).toStringAsFixed(1)}km';
                 final rawIdx = sortedFilteredItems.indexWhere((i) => i.id == activeItem.id);
                 final currentIdx = rawIdx >= 0 ? rawIdx : 0;
-                final thumbSize = isMobile ? 60.0 : 82.0;
+                final thumbSize = isMobile ? 58.0 : 76.0;
 
-                return Card(
-                  elevation: 8,
-                  margin: EdgeInsets.zero,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: Padding(
-                    padding: EdgeInsets.all(isMobile ? 10 : 14),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 카드 최상단 전용 헤더: 좌측 뱃지/거리/다음물건 + 우측 고정 닫기 버튼
+                    Row(
                       children: [
-                        // 카드 최상단 전용 헤더: 좌측 뱃지/거리/다음물건 + 우측 고정 닫기 버튼 (절대 잘리지 않음)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  activeItem.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFEDE7F6),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        distStr,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
-                                      ),
-                                    ),
-                                  ),
-                                  if (sortedFilteredItems.length > 1) ...[
-                                    const SizedBox(width: 6),
-                                    InkWell(
-                                      borderRadius: BorderRadius.circular(8),
-                                      onTap: () {
-                                        final nextIdx = (currentIdx + 1) % sortedFilteredItems.length;
-                                        setState(() {
-                                          _focusedItem = sortedFilteredItems[nextIdx];
-                                          _mapInitialZoom = 14;
-                                        });
-                                      },
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                        child: Text(
-                                          '다음 (${currentIdx + 1}/${sortedFilteredItems.length}) ▸',
-                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            Material(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(14),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () => setState(() {
-                                  _isPreviewCardDismissed = true;
-                                  _dismissedNewlyId = newlyRegisteredItem?.id;
-                                }),
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  child: Text(
-                                    '닫기 ✕',
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: isMobile ? 8 : 10),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            GestureDetector(
-                              onTap: () => _showPhotoZoomDialog(context, activeItem),
-                              child: Stack(
-                                children: [
-                                  ClipRRect(
+                        Expanded(
+                          child: Row(
+                            children: [
+                              activeItem.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEDE7F6),
                                     borderRadius: BorderRadius.circular(10),
-                                    child: SizedBox(
-                                      width: thumbSize,
-                                      height: thumbSize,
-                                      child: AppItemImage(
-                                        imageUrl: activeItem.imageUrl,
-                                        category: activeItem.category,
-                                        width: thumbSize,
-                                        height: thumbSize,
-                                      ),
-                                    ),
                                   ),
-                                  Positioned(
-                                    bottom: 3,
-                                    right: 3,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.65),
-                                        borderRadius: BorderRadius.circular(5),
-                                      ),
-                                      child: const Icon(Icons.zoom_in, size: 12, color: Colors.white),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    activeItem.title,
+                                  child: Text(
+                                    distStr,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 13.5 : 15),
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
                                   ),
-                                  const SizedBox(height: 3),
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.place, size: 13, color: AppColors.error),
-                                      const SizedBox(width: 3),
-                                      Expanded(
-                                        child: Text(
-                                          activeItem.locationName,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  if (!isMobile && activeItem.description.isNotEmpty) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      activeItem.description,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                                    ),
-                                  ],
-                                  const SizedBox(height: 4),
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF0FDF4),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: const Color(0xFFBBF7D0)),
-                                    ),
+                                ),
+                              ),
+                              if (sortedFilteredItems.length > 1) ...[
+                                const SizedBox(width: 6),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () {
+                                    final nextIdx = (currentIdx + 1) % sortedFilteredItems.length;
+                                    setState(() {
+                                      _focusedItem = sortedFilteredItems[nextIdx];
+                                      _mapInitialZoom = 14;
+                                    });
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                                     child: Text(
-                                      '📍 ${activeItem.custodyLocation.isNotEmpty ? activeItem.custodyLocation : activeItem.displayCustodyInfo}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534)),
+                                      '다음 (${currentIdx + 1}/${sortedFilteredItems.length}) ▸',
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          ],
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                        SizedBox(height: isMobile ? 8 : 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                icon: const Icon(Icons.photo_camera_back_outlined, size: 15),
-                                label: const Text('사진확대', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: Size(0, isMobile ? 38 : 42),
-                                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                                ),
-                                onPressed: () => _showPhotoZoomDialog(context, activeItem),
+                        Material(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(14),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => setState(() {
+                              _isPreviewCardDismissed = true;
+                              _dismissedNewlyId = newlyRegisteredItem?.id;
+                            }),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              child: Text(
+                                '닫기 ✕',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              flex: 2,
-                              child: ElevatedButton.icon(
-                                icon: const Icon(Icons.verified_rounded, size: 16, color: Colors.white),
-                                label: Text(
-                                  activeItem.type == ItemType.found
-                                      ? '등록자(${activeItem.userName})와 즉시 매칭'
-                                      : '주인(${activeItem.userName})과 즉시 매칭',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
-                                  minimumSize: Size(0, isMobile ? 38 : 42),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                onPressed: () => _showInstantOwnerFinderMatchDialog(context, ref, activeItem),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
+                    SizedBox(height: isMobile ? 8 : 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GestureDetector(
+                          onTap: () => _showPhotoZoomDialog(context, activeItem),
+                          child: Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(
+                                  width: thumbSize,
+                                  height: thumbSize,
+                                  child: AppItemImage(
+                                    imageUrl: activeItem.imageUrl,
+                                    category: activeItem.category,
+                                    width: thumbSize,
+                                    height: thumbSize,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                bottom: 3,
+                                right: 3,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: const Icon(Icons.zoom_in, size: 12, color: Colors.white),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                activeItem.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 13.5 : 15),
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  const Icon(Icons.place, size: 13, color: AppColors.error),
+                                  const SizedBox(width: 3),
+                                  Expanded(
+                                    child: Text(
+                                      activeItem.locationName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (!isMobile && activeItem.description.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  activeItem.description,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                ),
+                              ],
+                              const SizedBox(height: 4),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF0FDF4),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: const Color(0xFFBBF7D0)),
+                                ),
+                                child: Text(
+                                  '📍 ${activeItem.custodyLocation.isNotEmpty ? activeItem.custodyLocation : activeItem.displayCustodyInfo}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF166534)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: isMobile ? 8 : 10),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.photo_camera_back_outlined, size: 15),
+                          label: const Text('사진', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: Size(0, isMobile ? 38 : 42),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () => _showPhotoZoomDialog(context, activeItem),
+                        ),
+                        const SizedBox(width: 6),
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.directions_rounded, size: 15, color: Color(0xFF3C1E1E)),
+                          label: const Text(
+                            '길찾기',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF3C1E1E)),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFFEE500),
+                            minimumSize: Size(0, isMobile ? 38 : 42),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () {
+                            ExternalMapLauncher.openKakaoDirections(
+                              name: activeItem.locationName.isNotEmpty ? activeItem.locationName : activeItem.title,
+                              lat: activeItem.latitude,
+                              lng: activeItem.longitude,
+                            );
+                          },
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            icon: const Icon(Icons.verified_rounded, size: 16, color: Colors.white),
+                            label: Text(
+                              activeItem.type == ItemType.found
+                                  ? '등록자(${activeItem.userName})와 즉시 매칭'
+                                  : '주인(${activeItem.userName})과 즉시 매칭',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              minimumSize: Size(0, isMobile ? 38 : 42),
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: () => _showInstantOwnerFinderMatchDialog(context, ref, activeItem),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 );
               }),
             ),
           ] else if (sortedFilteredItems.isNotEmpty) ...[
-            Positioned(
-              bottom: 14,
-              left: 0,
-              right: 0,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+              ),
               child: Center(
                 child: ElevatedButton.icon(
                   icon: const Icon(Icons.touch_app_rounded, size: 16, color: Colors.white),
@@ -1584,9 +1614,9 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0F172A).withValues(alpha: 0.88),
-                    elevation: 6,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    backgroundColor: const Color(0xFF0F172A),
+                    elevation: 2,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                   ),
                   onPressed: () => setState(() {
@@ -1688,12 +1718,12 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                             minimumSize: const Size(0, 44),
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
-                          onPressed: () async {
-                            final title = Uri.encodeComponent('${locker.iconEmoji} ${locker.name}');
-                            final url = Uri.parse('https://map.kakao.com/link/map/$title,${locker.latitude},${locker.longitude}');
-                            if (await canLaunchUrl(url)) {
-                              await launchUrl(url, mode: LaunchMode.externalApplication);
-                            }
+                          onPressed: () {
+                            ExternalMapLauncher.openKakaoDirections(
+                              name: locker.name,
+                              lat: locker.latitude,
+                              lng: locker.longitude,
+                            );
                           },
                         ),
                       ),
@@ -1702,7 +1732,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.public, size: 16, color: Color(0xFF15803D)),
                           label: const Text(
-                            '구글맵 보기',
+                            '구글맵 길찾기',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
@@ -1712,13 +1742,11 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                             minimumSize: const Size(0, 44),
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
-                          onPressed: () async {
-                            final url = Uri.parse(
-                              'https://www.google.com/maps/search/?api=1&query=${locker.latitude},${locker.longitude}',
+                          onPressed: () {
+                            ExternalMapLauncher.openGoogleDirections(
+                              lat: locker.latitude,
+                              lng: locker.longitude,
                             );
-                            if (await canLaunchUrl(url)) {
-                              await launchUrl(url, mode: LaunchMode.externalApplication);
-                            }
                           },
                         ),
                       ),
@@ -1953,7 +1981,11 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
     });
   }
 
-  void _showInstantOwnerFinderMatchDialog(BuildContext context, WidgetRef ref, LostFoundItemEntity item) {
+  Future<void> _showInstantOwnerFinderMatchDialog(
+    BuildContext context,
+    WidgetRef ref,
+    LostFoundItemEntity item,
+  ) async {
     final currentUser = ref.read(currentUserProvider);
     final returnCode = '${100000 + (DateTime.now().millisecondsSinceEpoch % 900000)}';
     final isFoundItem = item.type == ItemType.found;
@@ -1970,10 +2002,10 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
       regionHint: item.locationName,
     );
 
-    _runWithMapPaused(() {
+    final result = await _runWithMapPaused<Map<String, dynamic>?>(() {
       StorageLockerEntity? selectedLocker =
           regionalLockers.isNotEmpty ? regionalLockers.first : null;
-      return showDialog<void>(
+      return showDialog<Map<String, dynamic>?>(
         context: context,
         useRootNavigator: true,
         barrierDismissible: true,
@@ -2273,29 +2305,10 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                         '${selectedLocker!.name} (${selectedLocker!.address})',
                                       );
                                 }
-                                Navigator.of(ctx).pop();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    backgroundColor: const Color(0xFF15803D),
-                                    content: Text(
-                                      selectedLocker != null
-                                          ? '🎉 ${item.userName}님과 매칭 완료! 수령 보관소(${selectedLocker!.name})가 지정되었습니다. (보안코드: $returnCode)'
-                                          : '🎉 ${item.userName}님과 1:1 매칭이 완료되었습니다! (반환 보안코드: $returnCode) 안심채팅창을 엽니다.',
-                                    ),
-                                  ),
-                                );
-                                final customSafeZones = regionalLockers
-                                    .map((l) => '${l.iconEmoji} ${l.name} (${l.address})')
-                                    .toList();
-                                _runWithMapPaused(() => showSafeChatSheet(
-                                      context,
-                                      partnerName: item.userName,
-                                      itemTitle: item.title,
-                                      customSafeZones: customSafeZones,
-                                      roomId: newClaim.id,
-                                      itemId: item.id,
-                                      claimId: newClaim.id,
-                                    ));
+                                Navigator.of(ctx).pop(<String, dynamic>{
+                                  'claim': newClaim,
+                                  'locker': selectedLocker,
+                                });
                               },
                             ),
                           ),
@@ -2310,11 +2323,46 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
         },
       );
     });
+
+    if (result == null || !mounted) return;
+    final confirmedClaim = result['claim'] as ClaimEntity;
+    final confirmedLocker = result['locker'] as StorageLockerEntity?;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF15803D),
+        content: Text(
+          confirmedLocker != null
+              ? '🎉 ${item.userName}님과 매칭 완료! 수령 보관소(${confirmedLocker.name})가 지정되었습니다. (보안코드: $returnCode)'
+              : '🎉 ${item.userName}님과 1:1 매칭이 완료되었습니다! (반환 보안코드: $returnCode) 안심채팅창을 엽니다.',
+        ),
+        action: SnackBarAction(
+          label: '수령관리',
+          textColor: Colors.white,
+          onPressed: () => context.go('/claims/status'),
+        ),
+      ),
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (!mounted) return;
+    final customSafeZones = regionalLockers
+        .map((l) => '${l.iconEmoji} ${l.name} (${l.address})')
+        .toList();
+    await _runWithMapPaused(() => showSafeChatSheet(
+          context,
+          partnerName: item.userName,
+          itemTitle: item.title,
+          customSafeZones: customSafeZones,
+          roomId: confirmedClaim.id,
+          itemId: item.id,
+          claimId: confirmedClaim.id,
+        ));
   }
 
-  void _showPhotoZoomDialog(BuildContext context, LostFoundItemEntity item) {
-    _runWithMapPaused(() {
-      return showDialog<void>(
+  Future<void> _showPhotoZoomDialog(BuildContext context, LostFoundItemEntity item) async {
+    final action = await _runWithMapPaused<String?>(() {
+      return showDialog<String?>(
         context: context,
         useRootNavigator: true,
         barrierDismissible: true,
@@ -2407,14 +2455,12 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                             child: OutlinedButton.icon(
                               icon: const Icon(Icons.directions, size: 16),
                               label: const Text('길찾기'),
-                              onPressed: () async {
-                                final targetTitle = Uri.encodeComponent(item.title);
-                                final url = Uri.parse(
-                                  'https://map.kakao.com/link/to/$targetTitle,${item.latitude},${item.longitude}',
+                              onPressed: () {
+                                ExternalMapLauncher.openKakaoDirections(
+                                  name: item.locationName.isNotEmpty ? item.locationName : item.title,
+                                  lat: item.latitude,
+                                  lng: item.longitude,
                                 );
-                                if (await canLaunchUrl(url)) {
-                                  await launchUrl(url, mode: LaunchMode.externalApplication);
-                                }
                               },
                             ),
                           ),
@@ -2424,10 +2470,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                             child: ElevatedButton.icon(
                               icon: const Icon(Icons.handshake_rounded, size: 16),
                               label: Text('등록자(${item.userName})와 즉시 매칭', maxLines: 1, overflow: TextOverflow.ellipsis),
-                              onPressed: () {
-                                Navigator.of(ctx).pop();
-                                _showInstantOwnerFinderMatchDialog(context, ref, item);
-                              },
+                              onPressed: () => Navigator.of(ctx).pop('match'),
                             ),
                           ),
                         ],
@@ -2441,6 +2484,13 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
         },
       );
     });
+
+    if (action == 'match' && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      if (mounted) {
+        await _showInstantOwnerFinderMatchDialog(context, ref, item);
+      }
+    }
   }
 
   void _showNearbyLockersSheet(
@@ -2586,16 +2636,14 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                         backgroundColor: const Color(0xFFFEE500),
                                         foregroundColor: const Color(0xFF3C1E1E),
                                       ),
-                                      onPressed: () async {
-                                        final encodedName = Uri.encodeComponent(locker.name);
-                                        final url = Uri.parse(
-                                          'https://map.kakao.com/link/map/$encodedName,${locker.latitude},${locker.longitude}',
+                                      onPressed: () {
+                                        ExternalMapLauncher.openKakaoDirections(
+                                          name: locker.name,
+                                          lat: locker.latitude,
+                                          lng: locker.longitude,
                                         );
-                                        if (await canLaunchUrl(url)) {
-                                          await launchUrl(url, mode: LaunchMode.externalApplication);
-                                        }
                                       },
-                                      child: const Text('카카오맵', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                      child: const Text('카카오맵 길찾기', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                                     ),
                                   ),
                                   const SizedBox(width: 6),
@@ -2604,15 +2652,13 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                       style: OutlinedButton.styleFrom(
                                         foregroundColor: const Color(0xFF15803D),
                                       ),
-                                      onPressed: () async {
-                                        final url = Uri.parse(
-                                          'https://www.google.com/maps/search/?api=1&query=${locker.latitude},${locker.longitude}',
+                                      onPressed: () {
+                                        ExternalMapLauncher.openGoogleDirections(
+                                          lat: locker.latitude,
+                                          lng: locker.longitude,
                                         );
-                                        if (await canLaunchUrl(url)) {
-                                          await launchUrl(url, mode: LaunchMode.externalApplication);
-                                        }
                                       },
-                                      child: const Text('구글맵', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                      child: const Text('구글맵 길찾기', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                                     ),
                                   ),
                                 ],

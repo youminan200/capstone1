@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/core/network/api_service.dart';
+import 'package:findy_app/core/utils/external_map_launcher.dart';
 import 'package:findy_app/core/utils/locker_locations.dart';
 import 'package:findy_app/features/home_map/presentation/kakao_map_view.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
@@ -659,21 +659,19 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                             Expanded(
                               child: OutlinedButton.icon(
                                 icon: const Icon(Icons.map_rounded, size: 16, color: Color(0xFF3C1E1E)),
-                                label: const Text('카카오맵 보관함 위치 보기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                label: const Text('카카오맵 길찾기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                 style: OutlinedButton.styleFrom(
                                   backgroundColor: const Color(0xFFFEE500),
                                   foregroundColor: const Color(0xFF3C1E1E),
                                   side: const BorderSide(color: Color(0xFFFEE500)),
                                   minimumSize: const Size(0, 40),
                                 ),
-                                onPressed: () async {
-                                  final targetTitle = Uri.encodeComponent('${nearestLocker.iconEmoji} ${nearestLocker.name}');
-                                  final url = Uri.parse(
-                                    'https://map.kakao.com/link/map/$targetTitle,${nearestLocker.latitude},${nearestLocker.longitude}',
+                                onPressed: () {
+                                  ExternalMapLauncher.openKakaoDirections(
+                                    name: nearestLocker.name,
+                                    lat: nearestLocker.latitude,
+                                    lng: nearestLocker.longitude,
                                   );
-                                  if (await canLaunchUrl(url)) {
-                                    await launchUrl(url, mode: LaunchMode.externalApplication);
-                                  }
                                 },
                               ),
                             ),
@@ -681,19 +679,17 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                             Expanded(
                               child: OutlinedButton.icon(
                                 icon: const Icon(Icons.public, size: 16, color: Color(0xFF15803D)),
-                                label: const Text('구글맵 보관함 위치 보기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                label: const Text('구글맵 길찾기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: const Color(0xFF15803D),
                                   side: const BorderSide(color: Color(0xFF15803D)),
                                   minimumSize: const Size(0, 40),
                                 ),
-                                onPressed: () async {
-                                  final url = Uri.parse(
-                                    'https://www.google.com/maps/search/?api=1&query=${nearestLocker.latitude},${nearestLocker.longitude}',
+                                onPressed: () {
+                                  ExternalMapLauncher.openGoogleDirections(
+                                    lat: nearestLocker.latitude,
+                                    lng: nearestLocker.longitude,
                                   );
-                                  if (await canLaunchUrl(url)) {
-                                    await launchUrl(url, mode: LaunchMode.externalApplication);
-                                  }
                                 },
                               ),
                             ),

@@ -526,6 +526,22 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       setTimeout(function () {
         map.invalidateSize();
       }, 150);
+
+      window.addEventListener('resize', function () {
+        if (map) {
+          map.invalidateSize();
+        }
+      });
+      if (typeof ResizeObserver !== 'undefined') {
+        var mapEl = document.getElementById('map');
+        if (mapEl) {
+          new ResizeObserver(function () {
+            if (map) {
+              map.invalidateSize();
+            }
+          }).observe(mapEl);
+        }
+      }
     }
 
     window.addEventListener('load', initMap);
