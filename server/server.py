@@ -50,7 +50,44 @@ def init_db():
             is_favorite INTEGER DEFAULT 0,
             custody_type TEXT DEFAULT 'finder',
             custody_location TEXT,
+            verification_question TEXT,
+            locker_deposit_code TEXT,
             FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+    ''')
+    # Claims table (수령 요청 및 만남 약속)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS claims (
+            id TEXT PRIMARY KEY,
+            item_id TEXT NOT NULL,
+            item_title TEXT,
+            requester_id TEXT,
+            requester_name TEXT,
+            keeper_id TEXT,
+            reason TEXT,
+            secret_feature_answer TEXT,
+            status TEXT DEFAULT 'pending',
+            requested_at INTEGER,
+            return_code TEXT,
+            handoff_mode TEXT,
+            meeting_place TEXT,
+            meeting_schedule TEXT
+        )
+    ''')
+    # Chat messages table (1:1 안심채팅)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS chat_messages (
+            id TEXT PRIMARY KEY,
+            room_id TEXT NOT NULL,
+            item_id TEXT,
+            sender_id TEXT,
+            sender_name TEXT,
+            text TEXT,
+            created_at INTEGER,
+            handoff_mode TEXT,
+            meeting_place TEXT,
+            meeting_schedule TEXT,
+            locker_pin TEXT
         )
     ''')
     # 기존 테이블 마이그레이션 (새 컬럼 추가)
@@ -65,6 +102,8 @@ def init_db():
         "ALTER TABLE items ADD COLUMN user_name TEXT",
         "ALTER TABLE items ADD COLUMN custody_type TEXT DEFAULT 'finder'",
         "ALTER TABLE items ADD COLUMN custody_location TEXT",
+        "ALTER TABLE items ADD COLUMN verification_question TEXT",
+        "ALTER TABLE items ADD COLUMN locker_deposit_code TEXT",
     ]:
         try:
             cursor.execute(col_def)
@@ -188,6 +227,8 @@ def get_items():
             'isFavorite': (r['is_favorite'] if 'is_favorite' in keys else 0) == 1,
             'custodyType': (r['custody_type'] if 'custody_type' in keys else None) or 'finder',
             'custodyLocation': (r['custody_location'] if 'custody_location' in keys else None) or '',
+            'verificationQuestion': (r['verification_question'] if 'verification_question' in keys else None) or '',
+            'lockerDepositCode': (r['locker_deposit_code'] if 'locker_deposit_code' in keys else None) or '',
         })
     return jsonify(items)
 
@@ -220,15 +261,18 @@ def create_item():
         is_favorite = 1 if data.get('isFavorite') else 0
         custody_type = data.get('custodyType') or 'finder'
         custody_location = data.get('custodyLocation') or ''
+        verification_question = data.get('verificationQuestion') or ''
+        locker_deposit_code = data.get('lockerDepositCode') or ''
 
         cursor.execute(
             '''INSERT OR REPLACE INTO items 
-               (id, user_id, user_name, name, title, description, type, status, category, area_id, area_name, latitude, longitude, timestamp, photo_uri, is_favorite, custody_type, custody_location)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+               (id, user_id, user_name, name, title, description, type, status, category, area_id, area_name, latitude, longitude, timestamp, photo_uri, is_favorite, custody_type, custody_location, verification_question, locker_deposit_code)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
             (
                 item_id, user_id, user_name, name, title, description, item_type, status,
                 category, area_id, area_name, latitude, longitude, timestamp,
-                photo_uri, is_favorite, custody_type, custody_location
+                photo_uri, is_favorite, custody_type, custody_location,
+                verification_question, locker_deposit_code
             )
         )
         conn.commit()
@@ -263,8 +307,8 @@ def sync_items():
             area_name = item.get('areaName') or item.get('locationName') or ''
             cursor.execute(
                 '''INSERT INTO items 
-                   (id, user_id, user_name, name, title, description, type, status, category, area_id, area_name, latitude, longitude, timestamp, photo_uri, is_favorite, custody_type, custody_location) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                   (id, user_id, user_name, name, title, description, type, status, category, area_id, area_name, latitude, longitude, timestamp, photo_uri, is_favorite, custody_type, custody_location, verification_question, locker_deposit_code) 
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                 (
                     item.get('id'),
                     user_id,
@@ -283,11 +327,134 @@ def sync_items():
                     photo_uri,
                     1 if item.get('isFavorite') else 0,
                     item.get('custodyType', 'finder'),
-                    item.get('custodyLocation', '')
+                    item.get('custodyLocation', ''),
+                    item.get('verificationQuestion', ''),
+                    item.get('lockerDepositCode', '')
                 )
             )
         conn.commit()
         return jsonify({'success': True})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/claims', methods=['GET', 'POST'])
+def handle_claims():
+    conn = get_db()
+    cursor = conn.cursor()
+    if request.method == 'GET':
+        cursor.execute('SELECT * FROM claims ORDER BY requested_at DESC')
+        rows = cursor.fetchall()
+        conn.close()
+        return jsonify([
+            {
+                'id': r['id'],
+                'itemId': r['item_id'],
+                'itemTitle': r['item_title'] or '',
+                'requesterId': r['requester_id'] or '',
+                'requesterName': r['requester_name'] or '',
+                'keeperId': r['keeper_id'] or '',
+                'reason': r['reason'] or '',
+                'secretFeatureAnswer': r['secret_feature_answer'] or '',
+                'status': r['status'] or 'pending',
+                'requestedAt': r['requested_at'] or 0,
+                'returnCode': r['return_code'] or '',
+                'handoffMode': r['handoff_mode'] or '',
+                'meetingPlace': r['meeting_place'] or '',
+                'meetingSchedule': r['meeting_schedule'] or '',
+            }
+            for r in rows
+        ])
+
+    data = request.json or {}
+    try:
+        import time
+        claim_id = data.get('id') or f"claim-{int(time.time()*1000)}"
+        cursor.execute(
+            '''INSERT OR REPLACE INTO claims
+               (id, item_id, item_title, requester_id, requester_name, keeper_id, reason, secret_feature_answer, status, requested_at, return_code, handoff_mode, meeting_place, meeting_schedule)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+            (
+                claim_id,
+                data.get('itemId', ''),
+                data.get('itemTitle', ''),
+                data.get('requesterId', ''),
+                data.get('requesterName', ''),
+                data.get('keeperId', ''),
+                data.get('reason', ''),
+                data.get('secretFeatureAnswer', ''),
+                data.get('status', 'pending'),
+                data.get('requestedAt') or int(time.time() * 1000),
+                data.get('returnCode', ''),
+                data.get('handoffMode', ''),
+                data.get('meetingPlace', ''),
+                data.get('meetingSchedule', ''),
+            )
+        )
+        conn.commit()
+        return jsonify({'success': True, 'id': claim_id})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 500
+    finally:
+        conn.close()
+
+
+@app.route('/chats/<room_id>', methods=['GET', 'POST'])
+def handle_chats(room_id):
+    conn = get_db()
+    cursor = conn.cursor()
+    if request.method == 'GET':
+        cursor.execute(
+            'SELECT * FROM chat_messages WHERE room_id = ? ORDER BY created_at ASC',
+            (room_id,),
+        )
+        rows = cursor.fetchall()
+        conn.close()
+        return jsonify([
+            {
+                'id': r['id'],
+                'roomId': r['room_id'],
+                'itemId': r['item_id'] or '',
+                'senderId': r['sender_id'] or '',
+                'senderName': r['sender_name'] or '',
+                'text': r['text'] or '',
+                'createdAt': r['created_at'] or 0,
+                'handoffMode': r['handoff_mode'] or '',
+                'meetingPlace': r['meeting_place'] or '',
+                'meetingSchedule': r['meeting_schedule'] or '',
+                'lockerPin': r['locker_pin'] or '',
+            }
+            for r in rows
+        ])
+
+    data = request.json or {}
+    try:
+        import time
+        msg_id = data.get('id') or f"msg-{int(time.time()*1000)}"
+        cursor.execute(
+            '''INSERT OR REPLACE INTO chat_messages
+               (id, room_id, item_id, sender_id, sender_name, text, created_at, handoff_mode, meeting_place, meeting_schedule, locker_pin)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+            (
+                msg_id,
+                room_id,
+                data.get('itemId', ''),
+                data.get('senderId', ''),
+                data.get('senderName', ''),
+                data.get('text', ''),
+                data.get('createdAt') or int(time.time() * 1000),
+                data.get('handoffMode', ''),
+                data.get('meetingPlace', ''),
+                data.get('meetingSchedule', ''),
+                data.get('lockerPin', ''),
+            )
+        )
+        conn.commit()
+        return jsonify({'success': True, 'id': msg_id})
     except Exception as e:
         conn.rollback()
         return jsonify({'success': False, 'message': str(e)}), 500

@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:findy_app/core/utils/local_cache.dart';
 import 'package:findy_app/core/utils/location_service.dart';
 import 'package:findy_app/core/network/api_service.dart';
 import '../domain/entities.dart';
@@ -535,80 +537,94 @@ final List<LostFoundItemEntity> _initialItems = [
 
 /// 물품 상태 관리 StateNotifier
 class ItemsNotifier extends StateNotifier<List<LostFoundItemEntity>> {
+  static const _cacheKey = 'findy_items_v1';
+
   ItemsNotifier() : super(_initialItems) {
+    _hydrateFromCache();
     loadFromDb();
+  }
+
+  void _hydrateFromCache() {
+    final raw = LocalCache.read(_cacheKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final cached = decoded
+            .whereType<Map<String, dynamic>>()
+            .map(LostFoundItemEntity.fromJson)
+            .toList();
+        if (cached.isNotEmpty) {
+          final seedIds = _initialItems.map((e) => e.id).toSet();
+          final customCached = cached.where((e) => !seedIds.contains(e.id)).toList();
+          final mergedSeeds = _initialItems.map((seed) {
+            return cached.where((c) => c.id == seed.id).firstOrNull ?? seed;
+          }).toList();
+          state = [...customCached, ...mergedSeeds];
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _saveCache() {
+    try {
+      final seedIds = _initialItems.map((e) => e.id).toSet();
+      final toSave = state.where((e) => !seedIds.contains(e.id) || e.status != ItemStatus.registered).toList();
+      LocalCache.write(_cacheKey, jsonEncode(toSave.map((e) => e.toJson()).toList()));
+    } catch (_) {}
   }
 
   Future<void> loadFromDb() async {
     try {
       final dbItems = await ApiService.instance.fetchItems();
       if (dbItems.isNotEmpty) {
-        final existingIds = dbItems.map((e) => e.id).toSet();
+        final dbIds = dbItems.map((e) => e.id).toSet();
         state = [
           ...dbItems,
-          ...state.where((item) => !existingIds.contains(item.id)),
+          ...state.where((item) => !dbIds.contains(item.id)),
         ];
+        _saveCache();
       }
     } catch (_) {}
   }
 
   void addItem(LostFoundItemEntity item) {
-    state = [item, ...state];
+    state = [item, ...state.where((e) => e.id != item.id)];
+    _saveCache();
     ApiService.instance.createItem(item);
   }
 
   void updateItemStatus(String id, ItemStatus status) {
     state = state.map((item) {
       if (item.id == id) {
-        return LostFoundItemEntity(
-          id: item.id,
-          title: item.title,
-          description: item.description,
-          type: item.type,
-          status: status,
-          category: item.category,
-          imageUrl: item.imageUrl,
-          locationName: item.locationName,
-          latitude: item.latitude,
-          longitude: item.longitude,
-          date: item.date,
-          userId: item.userId,
-          userName: item.userName,
-          aiFeature: item.aiFeature,
-          custodyType: item.custodyType,
-          custodyLocation: item.custodyLocation,
-        );
+        final updated = item.copyWith(status: status);
+        ApiService.instance.createItem(updated);
+        return updated;
       }
       return item;
     }).toList();
+    _saveCache();
   }
 
-  void updateItemCustody(String id, CustodyType custodyType, String custodyLocation) {
+  void updateItemCustody(
+    String id,
+    CustodyType custodyType,
+    String custodyLocation, {
+    String? lockerDepositCode,
+  }) {
     state = state.map((item) {
       if (item.id == id) {
-        final updated = LostFoundItemEntity(
-          id: item.id,
-          title: item.title,
-          description: item.description,
-          type: item.type,
-          status: item.status,
-          category: item.category,
-          imageUrl: item.imageUrl,
-          locationName: item.locationName,
-          latitude: item.latitude,
-          longitude: item.longitude,
-          date: item.date,
-          userId: item.userId,
-          userName: item.userName,
-          aiFeature: item.aiFeature,
+        final updated = item.copyWith(
           custodyType: custodyType,
           custodyLocation: custodyLocation,
+          lockerDepositCode: lockerDepositCode,
         );
         ApiService.instance.createItem(updated);
         return updated;
       }
       return item;
     }).toList();
+    _saveCache();
   }
 }
 
@@ -682,61 +698,179 @@ final claimsProvider = StateNotifierProvider<ClaimsNotifier, List<ClaimEntity>>(
 });
 
 class ClaimsNotifier extends StateNotifier<List<ClaimEntity>> {
-  ClaimsNotifier()
-      : super([
-          ClaimEntity(
-            id: 'claim-1',
-            itemId: 'item-dj-1',
-            itemTitle: '대전 둔산동 갤러리아 타임월드 부근 무선 버즈 프로',
-            requesterId: 'user-me-1',
-            requesterName: '민경훈',
-            keeperId: 'user-keeper-dj',
-            reason: '어제 퇴근길에 갤러리아 앞 횡단보도에서 떨어뜨렸습니다.',
-            secretFeatureAnswer: '케이스 안쪽에 작은 고양이 스티커가 붙어있습니다.',
-            status: ClaimStatus.pending,
-            requestedAt: DateTime.now().subtract(const Duration(minutes: 40)),
-            returnCode: '748291',
-          ),
-          ClaimEntity(
-            id: 'claim-2',
-            itemId: 'item-dj-3',
-            itemTitle: '대전 서구 대전시청역 3번 출구 습득물 블루투스 키보드',
-            requesterId: 'user-other-9',
-            requesterName: '이서연',
-            keeperId: 'user-demo-1', // 내게 들어온 요청
-            reason: '배터리 커버 안쪽에 AA 건전지 듀라셀 2개가 들어있습니다.',
-            secretFeatureAnswer: '뒷면 받침대 고무패킹 한쪽이 분실된 상태입니다.',
-            status: ClaimStatus.pending,
-            requestedAt: DateTime.now().subtract(const Duration(hours: 2)),
-            returnCode: '319504',
-          ),
-        ]);
+  static const _cacheKey = 'findy_claims_v1';
+  static final List<ClaimEntity> _seedClaims = [
+    ClaimEntity(
+      id: 'claim-1',
+      itemId: 'item-dj-1',
+      itemTitle: '대전 둔산동 갤러리아 타임월드 부근 무선 버즈 프로',
+      requesterId: 'user-me-1',
+      requesterName: '민경훈',
+      keeperId: 'user-keeper-dj',
+      reason: '어제 퇴근길에 갤러리아 앞 횡단보도에서 떨어뜨렸습니다.',
+      secretFeatureAnswer: '케이스 안쪽에 작은 고양이 스티커가 붙어있습니다.',
+      status: ClaimStatus.pending,
+      requestedAt: DateTime.now().subtract(const Duration(minutes: 40)),
+      returnCode: '748291',
+    ),
+    ClaimEntity(
+      id: 'claim-2',
+      itemId: 'item-dj-3',
+      itemTitle: '대전 서구 대전시청역 3번 출구 습득물 블루투스 키보드',
+      requesterId: 'user-other-9',
+      requesterName: '이서연',
+      keeperId: 'user-demo-1', // 내게 들어온 요청
+      reason: '배터리 커버 안쪽에 AA 건전지 듀라셀 2개가 들어있습니다.',
+      secretFeatureAnswer: '뒷면 받침대 고무패킹 한쪽이 분실된 상태입니다.',
+      status: ClaimStatus.pending,
+      requestedAt: DateTime.now().subtract(const Duration(hours: 2)),
+      returnCode: '319504',
+    ),
+  ];
+
+  ClaimsNotifier() : super(_seedClaims) {
+    _hydrateFromCache();
+    loadFromDb();
+  }
+
+  void _hydrateFromCache() {
+    final raw = LocalCache.read(_cacheKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final cached = decoded
+            .whereType<Map<String, dynamic>>()
+            .map(ClaimEntity.fromJson)
+            .toList();
+        if (cached.isNotEmpty) {
+          final cachedIds = cached.map((e) => e.id).toSet();
+          state = [
+            ...cached,
+            ...state.where((c) => !cachedIds.contains(c.id)),
+          ];
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _saveCache() {
+    try {
+      LocalCache.write(_cacheKey, jsonEncode(state.map((c) => c.toJson()).toList()));
+    } catch (_) {}
+  }
+
+  Future<void> loadFromDb() async {
+    try {
+      final remote = await ApiService.instance.fetchClaims();
+      if (remote.isNotEmpty) {
+        final remoteIds = remote.map((c) => c.id).toSet();
+        state = [
+          ...remote,
+          ...state.where((c) => !remoteIds.contains(c.id)),
+        ];
+        _saveCache();
+      }
+    } catch (_) {}
+  }
 
   void addClaim(ClaimEntity claim) {
-    state = [claim, ...state];
+    state = [claim, ...state.where((c) => c.id != claim.id)];
+    _saveCache();
+    ApiService.instance.upsertClaim(claim);
   }
 
   void updateClaimStatus(String claimId, ClaimStatus newStatus) {
     state = state.map((c) {
       if (c.id == claimId) {
-        return ClaimEntity(
-          id: c.id,
-          itemId: c.itemId,
-          itemTitle: c.itemTitle,
-          requesterId: c.requesterId,
-          requesterName: c.requesterName,
-          keeperId: c.keeperId,
-          reason: c.reason,
-          secretFeatureAnswer: c.secretFeatureAnswer,
-          status: newStatus,
-          requestedAt: c.requestedAt,
-          returnCode: c.returnCode,
-        );
+        final updated = c.copyWith(status: newStatus);
+        ApiService.instance.upsertClaim(updated);
+        return updated;
       }
       return c;
     }).toList();
+    _saveCache();
+  }
+
+  void updateClaimMeeting(
+    String claimId, {
+    String? handoffMode,
+    String? meetingPlace,
+    String? meetingSchedule,
+  }) {
+    state = state.map((c) {
+      if (c.id == claimId) {
+        final updated = c.copyWith(
+          handoffMode: handoffMode,
+          meetingPlace: meetingPlace,
+          meetingSchedule: meetingSchedule,
+        );
+        ApiService.instance.upsertClaim(updated);
+        return updated;
+      }
+      return c;
+    }).toList();
+    _saveCache();
   }
 }
+
+/// 1:1 안심채팅 메시지 관리 StateNotifier (로컬 캐시 + 서버 실시간 동기화)
+class ChatMessagesNotifier extends StateNotifier<List<ChatMessageEntity>> {
+  final String roomId;
+
+  ChatMessagesNotifier(this.roomId) : super([]) {
+    _hydrateFromCache();
+    refresh();
+  }
+
+  String get _cacheKey => 'findy_chat_$roomId';
+
+  void _hydrateFromCache() {
+    final raw = LocalCache.read(_cacheKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        state = decoded
+            .whereType<Map<String, dynamic>>()
+            .map(ChatMessageEntity.fromJson)
+            .toList();
+      }
+    } catch (_) {}
+  }
+
+  void _saveCache() {
+    try {
+      LocalCache.write(_cacheKey, jsonEncode(state.map((m) => m.toJson()).toList()));
+    } catch (_) {}
+  }
+
+  Future<void> refresh() async {
+    try {
+      final remote = await ApiService.instance.fetchChatMessages(roomId);
+      if (remote.isNotEmpty) {
+        final remoteIds = remote.map((m) => m.id).toSet();
+        final merged = [
+          ...remote,
+          ...state.where((m) => !remoteIds.contains(m.id)),
+        ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        state = merged;
+        _saveCache();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> sendMessage(ChatMessageEntity message) async {
+    state = [...state.where((m) => m.id != message.id), message];
+    _saveCache();
+    await ApiService.instance.sendChatMessage(message);
+  }
+}
+
+final chatMessagesProvider =
+    StateNotifierProvider.family<ChatMessagesNotifier, List<ChatMessageEntity>, String>((ref, roomId) {
+  return ChatMessagesNotifier(roomId);
+});
 
 /// 알림 목록 프로바이더
 final notificationsProvider = StateProvider<List<AppNotificationEntity>>((ref) {

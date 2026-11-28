@@ -124,6 +124,8 @@ class LostFoundItemEntity {
   final AiFeatureEntity? aiFeature;
   final CustodyType custodyType;
   final String custodyLocation;
+  final String? verificationQuestion;
+  final String? lockerDepositCode;
 
   const LostFoundItemEntity({
     required this.id,
@@ -142,7 +144,136 @@ class LostFoundItemEntity {
     this.aiFeature,
     this.custodyType = CustodyType.finder,
     this.custodyLocation = '',
+    this.verificationQuestion,
+    this.lockerDepositCode,
   });
+
+  LostFoundItemEntity copyWith({
+    String? title,
+    String? description,
+    ItemType? type,
+    ItemStatus? status,
+    String? category,
+    String? imageUrl,
+    String? locationName,
+    double? latitude,
+    double? longitude,
+    DateTime? date,
+    String? userId,
+    String? userName,
+    AiFeatureEntity? aiFeature,
+    CustodyType? custodyType,
+    String? custodyLocation,
+    String? verificationQuestion,
+    String? lockerDepositCode,
+  }) {
+    return LostFoundItemEntity(
+      id: id,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      type: type ?? this.type,
+      status: status ?? this.status,
+      category: category ?? this.category,
+      imageUrl: imageUrl ?? this.imageUrl,
+      locationName: locationName ?? this.locationName,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      date: date ?? this.date,
+      userId: userId ?? this.userId,
+      userName: userName ?? this.userName,
+      aiFeature: aiFeature ?? this.aiFeature,
+      custodyType: custodyType ?? this.custodyType,
+      custodyLocation: custodyLocation ?? this.custodyLocation,
+      verificationQuestion: verificationQuestion ?? this.verificationQuestion,
+      lockerDepositCode: lockerDepositCode ?? this.lockerDepositCode,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'userId': userId,
+      'userName': userName,
+      'name': title,
+      'title': title,
+      'description': description,
+      'type': type == ItemType.found ? 'found' : 'lost',
+      'status': status.name,
+      'category': category,
+      'areaName': locationName,
+      'latitude': latitude,
+      'longitude': longitude,
+      'timestamp': date.millisecondsSinceEpoch,
+      'photoUri': imageUrl ?? '',
+      'imageUrl': imageUrl ?? '',
+      'custodyType': custodyType.name,
+      'custodyLocation': custodyLocation,
+      'verificationQuestion': verificationQuestion ?? '',
+      'lockerDepositCode': lockerDepositCode ?? '',
+    };
+  }
+
+  factory LostFoundItemEntity.fromJson(Map<String, dynamic> map) {
+    final isFound = (map['type']?.toString() ?? 'found') == 'found';
+    final rawImg = map['photoUri']?.toString().isNotEmpty == true
+        ? map['photoUri'].toString()
+        : (map['imageUrl']?.toString().isNotEmpty == true ? map['imageUrl'].toString() : null);
+    final rawQuestion = map['verificationQuestion']?.toString().trim();
+    final rawCode = map['lockerDepositCode']?.toString().trim();
+    final ts = map['timestamp'];
+    return LostFoundItemEntity(
+      id: map['id']?.toString() ?? 'item-${DateTime.now().millisecondsSinceEpoch}',
+      title: map['title']?.toString() ?? map['name']?.toString() ?? '물품',
+      description: map['description']?.toString() ?? '',
+      type: isFound ? ItemType.found : ItemType.lost,
+      status: _parseItemStatus(map['status']?.toString()),
+      category: map['category']?.toString() ?? '기타',
+      imageUrl: rawImg,
+      locationName: map['areaName']?.toString() ?? map['locationName']?.toString() ?? '위치 미지정',
+      latitude: (map['latitude'] as num?)?.toDouble() ?? 36.3504,
+      longitude: (map['longitude'] as num?)?.toDouble() ?? 127.3845,
+      date: ts is int && ts > 0
+          ? DateTime.fromMillisecondsSinceEpoch(ts)
+          : DateTime.now(),
+      userId: map['userId']?.toString() ?? 'unknown',
+      userName: map['userName']?.toString() ?? '사용자',
+      custodyType: _parseCustodyType(map['custodyType']?.toString(), isFound),
+      custodyLocation: map['custodyLocation']?.toString() ?? '',
+      verificationQuestion: (rawQuestion != null && rawQuestion.isNotEmpty) ? rawQuestion : null,
+      lockerDepositCode: (rawCode != null && rawCode.isNotEmpty) ? rawCode : null,
+    );
+  }
+
+  static CustodyType _parseCustodyType(String? raw, bool isFound) {
+    switch (raw) {
+      case 'police':
+        return CustodyType.police;
+      case 'lostCenter':
+        return CustodyType.lostCenter;
+      case 'store':
+        return CustodyType.store;
+      case 'searching':
+        return CustodyType.searching;
+      case 'finder':
+        return CustodyType.finder;
+      default:
+        return isFound ? CustodyType.finder : CustodyType.searching;
+    }
+  }
+
+  static ItemStatus _parseItemStatus(String? status) {
+    switch (status) {
+      case 'matching':
+        return ItemStatus.matching;
+      case 'claimed':
+        return ItemStatus.claimed;
+      case 'completed':
+      case 'returned':
+        return ItemStatus.returned;
+      default:
+        return ItemStatus.registered;
+    }
+  }
 
   String get displayCustodyInfo {
     if (custodyLocation.trim().isNotEmpty) {
@@ -179,6 +310,9 @@ class ClaimEntity {
   final ClaimStatus status;
   final DateTime requestedAt;
   final String? returnCode;         // 반환 확인 6자리 보안 코드
+  final String? handoffMode;        // 'direct' | 'locker'
+  final String? meetingPlace;       // 약속된 안심구역/보관함 장소
+  final String? meetingSchedule;    // 약속된 날짜·시간 또는 예치PIN 정보
 
   const ClaimEntity({
     required this.id,
@@ -192,7 +326,155 @@ class ClaimEntity {
     required this.status,
     required this.requestedAt,
     this.returnCode,
+    this.handoffMode,
+    this.meetingPlace,
+    this.meetingSchedule,
   });
+
+  ClaimEntity copyWith({
+    ClaimStatus? status,
+    String? returnCode,
+    String? handoffMode,
+    String? meetingPlace,
+    String? meetingSchedule,
+  }) {
+    return ClaimEntity(
+      id: id,
+      itemId: itemId,
+      itemTitle: itemTitle,
+      requesterId: requesterId,
+      requesterName: requesterName,
+      keeperId: keeperId,
+      reason: reason,
+      secretFeatureAnswer: secretFeatureAnswer,
+      status: status ?? this.status,
+      requestedAt: requestedAt,
+      returnCode: returnCode ?? this.returnCode,
+      handoffMode: handoffMode ?? this.handoffMode,
+      meetingPlace: meetingPlace ?? this.meetingPlace,
+      meetingSchedule: meetingSchedule ?? this.meetingSchedule,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'itemId': itemId,
+      'itemTitle': itemTitle,
+      'requesterId': requesterId,
+      'requesterName': requesterName,
+      'keeperId': keeperId,
+      'reason': reason,
+      'secretFeatureAnswer': secretFeatureAnswer ?? '',
+      'status': status.name,
+      'requestedAt': requestedAt.millisecondsSinceEpoch,
+      'returnCode': returnCode ?? '',
+      'handoffMode': handoffMode ?? '',
+      'meetingPlace': meetingPlace ?? '',
+      'meetingSchedule': meetingSchedule ?? '',
+    };
+  }
+
+  factory ClaimEntity.fromJson(Map<String, dynamic> map) {
+    final rawStatus = map['status']?.toString() ?? 'pending';
+    final status = ClaimStatus.values.firstWhere(
+      (s) => s.name == rawStatus,
+      orElse: () => ClaimStatus.pending,
+    );
+    final ts = map['requestedAt'];
+    String? nonEmpty(dynamic v) {
+      final s = v?.toString().trim() ?? '';
+      return s.isEmpty ? null : s;
+    }
+
+    return ClaimEntity(
+      id: map['id']?.toString() ?? 'claim-${DateTime.now().millisecondsSinceEpoch}',
+      itemId: map['itemId']?.toString() ?? '',
+      itemTitle: map['itemTitle']?.toString() ?? '분실·습득물',
+      requesterId: map['requesterId']?.toString() ?? '',
+      requesterName: map['requesterName']?.toString() ?? '사용자',
+      keeperId: map['keeperId']?.toString() ?? '',
+      reason: map['reason']?.toString() ?? '',
+      secretFeatureAnswer: nonEmpty(map['secretFeatureAnswer']),
+      status: status,
+      requestedAt: ts is int && ts > 0
+          ? DateTime.fromMillisecondsSinceEpoch(ts)
+          : DateTime.now(),
+      returnCode: nonEmpty(map['returnCode']),
+      handoffMode: nonEmpty(map['handoffMode']),
+      meetingPlace: nonEmpty(map['meetingPlace']),
+      meetingSchedule: nonEmpty(map['meetingSchedule']),
+    );
+  }
+}
+
+/// 1:1 안심채팅 메시지 엔티티
+class ChatMessageEntity {
+  final String id;
+  final String roomId;
+  final String itemId;
+  final String senderId;
+  final String senderName;
+  final String text;
+  final DateTime createdAt;
+  final String? handoffMode;
+  final String? meetingPlace;
+  final String? meetingSchedule;
+  final String? lockerPin;
+
+  const ChatMessageEntity({
+    required this.id,
+    required this.roomId,
+    required this.itemId,
+    required this.senderId,
+    required this.senderName,
+    required this.text,
+    required this.createdAt,
+    this.handoffMode,
+    this.meetingPlace,
+    this.meetingSchedule,
+    this.lockerPin,
+  });
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'roomId': roomId,
+      'itemId': itemId,
+      'senderId': senderId,
+      'senderName': senderName,
+      'text': text,
+      'createdAt': createdAt.millisecondsSinceEpoch,
+      'handoffMode': handoffMode ?? '',
+      'meetingPlace': meetingPlace ?? '',
+      'meetingSchedule': meetingSchedule ?? '',
+      'lockerPin': lockerPin ?? '',
+    };
+  }
+
+  factory ChatMessageEntity.fromJson(Map<String, dynamic> map) {
+    final ts = map['createdAt'];
+    String? nonEmpty(dynamic v) {
+      final s = v?.toString().trim() ?? '';
+      return s.isEmpty ? null : s;
+    }
+
+    return ChatMessageEntity(
+      id: map['id']?.toString() ?? 'msg-${DateTime.now().millisecondsSinceEpoch}',
+      roomId: map['roomId']?.toString() ?? '',
+      itemId: map['itemId']?.toString() ?? '',
+      senderId: map['senderId']?.toString() ?? '',
+      senderName: map['senderName']?.toString() ?? '사용자',
+      text: map['text']?.toString() ?? '',
+      createdAt: ts is int && ts > 0
+          ? DateTime.fromMillisecondsSinceEpoch(ts)
+          : DateTime.now(),
+      handoffMode: nonEmpty(map['handoffMode']),
+      meetingPlace: nonEmpty(map['meetingPlace']),
+      meetingSchedule: nonEmpty(map['meetingSchedule']),
+      lockerPin: nonEmpty(map['lockerPin']),
+    );
+  }
 }
 
 /// 알림 엔티티

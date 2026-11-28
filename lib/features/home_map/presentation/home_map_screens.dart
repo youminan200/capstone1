@@ -2030,6 +2030,9 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                       partnerName: item.userName,
                                       itemTitle: item.title,
                                       customSafeZones: customSafeZones,
+                                      roomId: newClaim.id,
+                                      itemId: item.id,
+                                      claimId: newClaim.id,
                                     ));
                               },
                             ),

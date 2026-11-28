@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/core/utils/location_service.dart';
+import 'package:findy_app/core/utils/locker_locations.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
@@ -31,11 +33,28 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
   final _descriptionController = TextEditingController();
   final _locationController = TextEditingController();
   final _custodyLocationController = TextEditingController();
+  final _verificationQuestionController = TextEditingController();
   CustodyType _selectedCustodyType = CustodyType.finder;
+  StorageLockerEntity? _selectedLocker;
+  bool _issueLockerDepositCode = false;
+  String? _generatedDepositCode;
   double _currentLatitude = LocationService.defaultLocation.latitude;
   double _currentLongitude = LocationService.defaultLocation.longitude;
   bool _isFetchingLocation = false;
   String _selectedCategory = '전자기기';
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _descriptionController.dispose();
+    _locationController.dispose();
+    _custodyLocationController.dispose();
+    _verificationQuestionController.dispose();
+    _brandController.dispose();
+    _colorController.dispose();
+    _tagsController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -166,6 +185,15 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
         .where((t) => t.isNotEmpty)
         .toList();
 
+    final verificationQuestion = _itemType == ItemType.found &&
+            _verificationQuestionController.text.trim().isNotEmpty
+        ? _verificationQuestionController.text.trim()
+        : null;
+    final depositCode = (_itemType == ItemType.found && _issueLockerDepositCode)
+        ? (_generatedDepositCode ??=
+            '${_selectedLocker?.name ?? "스마트 보관함"} #${1 + Random().nextInt(24)} · 예치PIN ${1000 + Random().nextInt(9000)}')
+        : null;
+
     final newItem = LostFoundItemEntity(
       id: 'item-${DateTime.now().millisecondsSinceEpoch}',
       title: _titleController.text.trim(),
@@ -184,6 +212,8 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
       custodyLocation: _custodyLocationController.text.trim().isNotEmpty
           ? _custodyLocationController.text.trim()
           : '${_locationController.text.trim()} 인근 (${_selectedCustodyType.label})',
+      verificationQuestion: verificationQuestion,
+      lockerDepositCode: depositCode,
       aiFeature: _brandController.text.isNotEmpty || tags.isNotEmpty
           ? AiFeatureEntity(
               category: _selectedCategory,
@@ -207,6 +237,25 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
         );
     ref.read(newlyRegisteredItemIdProvider.notifier).state = newItem.id;
 
+    // 동일 카테고리 반대 유형(분실 <-> 습득) 후보가 있으면 즉시 매칭 알림 등록
+    final existingItems = ref.read(itemsProvider);
+    final matchCandidates = existingItems
+        .where((i) => i.id != newItem.id && i.type != newItem.type && i.category == newItem.category)
+        .toList();
+    if (matchCandidates.isNotEmpty) {
+      final currentNotifs = ref.read(notificationsProvider);
+      ref.read(notificationsProvider.notifier).state = [
+        AppNotificationEntity(
+          id: 'notif-${DateTime.now().millisecondsSinceEpoch}',
+          title: '🎯 AI 추천 매칭 후보 ${matchCandidates.length}건 발견!',
+          message: '"${newItem.title}"과 일치 가능성이 높은 "${matchCandidates.first.title}"을(를) 확인해보세요.',
+          createdAt: DateTime.now(),
+          targetRoute: '/matching/${newItem.id}',
+        ),
+        ...currentNotifs,
+      ];
+    }
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -219,8 +268,44 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
             Expanded(child: Text('GPS 위치 & 사진 마커 등록 완료!')),
           ],
         ),
-        content: Text(
-          '등록하신 사진이 현재 GPS 위치(${newItem.locationName} · 위도 ${_currentLatitude.toStringAsFixed(4)}, 경도 ${_currentLongitude.toStringAsFixed(4)}) 지도 위에 사진 아이콘으로 즉시 표시되었습니다!',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '등록하신 물품이 현재 GPS 위치(${newItem.locationName} · 위도 ${_currentLatitude.toStringAsFixed(4)}, 경도 ${_currentLongitude.toStringAsFixed(4)}) 지도 위에 즉시 표시되었습니다!',
+            ),
+            if (verificationQuestion != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '🔑 본인 확인 질문: $verificationQuestion',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF92400E)),
+                ),
+              ),
+            ],
+            if (depositCode != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '🔐 무인 보관함 예치 코드: $depositCode',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0369A1)),
+                ),
+              ),
+            ],
+          ],
         ),
         actions: [
           TextButton(
@@ -230,13 +315,21 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
             },
             child: const Text('홈으로'),
           ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.auto_awesome, size: 17),
+            onPressed: () {
+              Navigator.pop(ctx);
+              context.go('/matching/${newItem.id}');
+            },
+            label: Text(_itemType == ItemType.found ? 'AI 분실 주인 매칭 보기' : 'AI 습득물 매칭 보기'),
+          ),
           ElevatedButton.icon(
             icon: const Icon(Icons.map_rounded, size: 18),
             onPressed: () {
               Navigator.pop(ctx);
               context.go('/main/map');
             },
-            label: const Text('지도에서 내 사진 마커 바로 보기'),
+            label: const Text('지도에서 내 사진 마커 보기'),
           ),
         ],
       ),
@@ -713,9 +806,203 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
                     hintText: '예: 둔산지구대 보관중 / 습득자가 갈마동 자택에서 직접 보관중 / 스타벅스 카운터',
                     prefixIcon: Icons.fact_check_outlined,
                   ),
+                  if (_itemType == ItemType.found) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      '📍 내 주변 스마트 보관함 · 지구대 바로 선택 (원터치 지정)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF0369A1)),
+                    ),
+                    const SizedBox(height: 8),
+                    Builder(builder: (context) {
+                      final nearbyLockers = StorageLockerData.findNearbyLockers(
+                        _currentLatitude,
+                        _currentLongitude,
+                        limit: 4,
+                        regionHint: _locationController.text,
+                      );
+                      return SizedBox(
+                        height: 76,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: nearbyLockers.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          itemBuilder: (context, idx) {
+                            final locker = nearbyLockers[idx];
+                            final isSelected = _selectedLocker?.id == locker.id;
+                            return InkWell(
+                              onTap: () {
+                                setState(() {
+                                  _selectedLocker = locker;
+                                  _selectedCustodyType = locker.iconEmoji == '🚓'
+                                      ? CustodyType.police
+                                      : CustodyType.lostCenter;
+                                  _custodyLocationController.text = '${locker.name} (${locker.address})';
+                                  if (locker.iconEmoji == '🔐') {
+                                    _issueLockerDepositCode = true;
+                                    _generatedDepositCode =
+                                        '${locker.name} #${1 + Random().nextInt(24)} · 예치PIN ${1000 + Random().nextInt(9000)}';
+                                  } else {
+                                    _issueLockerDepositCode = false;
+                                    _generatedDepositCode = null;
+                                  }
+                                });
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                width: 196,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: isSelected ? const Color(0xFFE0F2FE) : Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: isSelected ? const Color(0xFF0284C7) : AppColors.border,
+                                    width: isSelected ? 1.5 : 1,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(locker.iconEmoji, style: const TextStyle(fontSize: 15)),
+                                        const SizedBox(width: 5),
+                                        Expanded(
+                                          child: Text(
+                                            locker.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      locker.operatingHours,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _issueLockerDepositCode ? const Color(0xFFE0F2FE) : Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFBAE6FD)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Text('🔐', style: TextStyle(fontSize: 16)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  '비대면 무인 보관함 예치 코드 자동 발급',
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                                ),
+                                Text(
+                                  _issueLockerDepositCode
+                                      ? (_generatedDepositCode ?? '예치PIN 자동 생성됨')
+                                      : '주인과 직접 만나기 어려울 때 보관함에 맡기고 승인된 주인에게만 PIN 공유',
+                                  style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch(
+                            value: _issueLockerDepositCode,
+                            activeTrackColor: const Color(0xFF0284C7),
+                            onChanged: (val) {
+                              setState(() {
+                                _issueLockerDepositCode = val;
+                                if (val) {
+                                  _generatedDepositCode ??=
+                                      '${_selectedLocker?.name ?? "스마트 보관함"} #${1 + Random().nextInt(24)} · 예치PIN ${1000 + Random().nextInt(9000)}';
+                                }
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
+
+            if (_itemType == ItemType.found) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFFCD34D)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.vpn_key_rounded, color: Color(0xFFB45309), size: 20),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '🔑 주인 본인 확인 질문 설정 (허위 수령 방지)',
+                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: Color(0xFF92400E)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      '물건 주인만 대답할 수 있는 질문을 적어두면, 수령 요청 시 주인이 이 질문에 답해야 승인할 수 있습니다.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF78350F)),
+                    ),
+                    const SizedBox(height: 10),
+                    AppTextField(
+                      controller: _verificationQuestionController,
+                      labelText: '주인에게 물어볼 확인 질문',
+                      hintText: '예: 케이스 안쪽에 붙어 있는 스티커 모양이나 지갑 속 카드 종류는 무엇인가요?',
+                      prefixIcon: Icons.quiz_outlined,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: const [
+                        '케이스 안쪽 스티커/각인 내용은?',
+                        '지갑 속 신분증/카드 이름은?',
+                        '눈에 띄는 스크래치/파손 위치는?',
+                        '잠금화면 배경사진이나 키링 색상은?',
+                      ].map((suggestion) {
+                        return ActionChip(
+                          label: Text(suggestion, style: const TextStyle(fontSize: 11)),
+                          backgroundColor: Colors.white,
+                          onPressed: () {
+                            setState(() {
+                              _verificationQuestionController.text = suggestion;
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ],
 
             const SizedBox(height: 16),
             AppTextField(

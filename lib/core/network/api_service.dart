@@ -7,14 +7,17 @@ class ApiService {
   ApiService._();
   static final ApiService instance = ApiService._();
 
+  /// Vercel 정적+서버리스 호스팅 여부
+  static bool get isVercelHosted => kIsWeb && Uri.base.host.contains('vercel.app');
+
   /// 실제 배포된 Findy 공식 웹앱 도메인
-  static const String officialWebUrl = 'https://findy-1.vercel.app';
+  static const String officialWebUrl = 'https://findy-1-nine.vercel.app';
 
   static String get baseUrl {
     if (kIsWeb) {
       final host = Uri.base.host;
       if (host.contains('vercel.app')) {
-        return officialWebUrl;
+        return Uri.base.origin;
       }
       if (host.isNotEmpty) {
         return 'http://$host:5000';
@@ -28,8 +31,8 @@ class ApiService {
   }
 
   static String get adminDashboardUrl {
-    if (kIsWeb && Uri.base.host.contains('vercel.app')) {
-      return '$officialWebUrl/#/admin';
+    if (isVercelHosted) {
+      return '${Uri.base.origin}/#/admin';
     }
     return '$baseUrl/admin';
   }
@@ -125,41 +128,30 @@ class ApiService {
 
   /// 전체 물품 목록 가져오기
   Future<List<LostFoundItemEntity>> fetchItems({String? userId}) async {
-    if (kIsWeb && Uri.base.host.contains('vercel.app')) {
-      return [];
-    }
     try {
+      if (isVercelHosted) {
+        final response = await _dio.get('/api/sync');
+        if (response.statusCode == 200 && response.data is Map) {
+          final rawItems = response.data['items'];
+          if (rawItems is List) {
+            return rawItems
+                .whereType<Map<String, dynamic>>()
+                .map(LostFoundItemEntity.fromJson)
+                .toList();
+          }
+        }
+        return [];
+      }
       final response = await _dio.get(
         '/items',
         queryParameters: userId != null ? {'userId': userId} : null,
       );
       if (response.statusCode == 200 && response.data is List) {
         final list = response.data as List;
-        return list.map((json) {
-          final map = json as Map<String, dynamic>;
-          final isFound = (map['type'] ?? 'found') == 'found';
-          return LostFoundItemEntity(
-            id: map['id']?.toString() ?? 'item-${DateTime.now().millisecondsSinceEpoch}',
-            title: map['title']?.toString() ?? map['name']?.toString() ?? '물품',
-            description: map['description']?.toString() ?? '',
-            type: isFound ? ItemType.found : ItemType.lost,
-            status: _parseStatus(map['status']?.toString()),
-            category: map['category']?.toString() ?? '기타',
-            imageUrl: map['photoUri']?.toString().isNotEmpty == true
-                ? map['photoUri'].toString()
-                : (map['imageUrl']?.toString().isNotEmpty == true ? map['imageUrl'].toString() : null),
-            locationName: map['areaName']?.toString() ?? '위치 미지정',
-            latitude: (map['latitude'] as num?)?.toDouble() ?? 36.3504,
-            longitude: (map['longitude'] as num?)?.toDouble() ?? 127.3845,
-            date: map['timestamp'] != null
-                ? DateTime.fromMillisecondsSinceEpoch(map['timestamp'] as int)
-                : DateTime.now(),
-            userId: map['userId']?.toString() ?? 'unknown',
-            userName: map['userName']?.toString() ?? '사용자',
-            custodyType: _parseCustodyType(map['custodyType']?.toString(), isFound),
-            custodyLocation: map['custodyLocation']?.toString() ?? '',
-          );
-        }).toList();
+        return list
+            .whereType<Map<String, dynamic>>()
+            .map(LostFoundItemEntity.fromJson)
+            .toList();
       }
     } catch (e) {
       debugPrint('[ApiService] Fetch items error: $e');
@@ -167,33 +159,22 @@ class ApiService {
     return [];
   }
 
-  /// 물품 단건 등록
+  /// 물품 단건 등록/업데이트
   Future<bool> createItem(LostFoundItemEntity item) async {
-    if (kIsWeb && Uri.base.host.contains('vercel.app')) {
-      return true;
-    }
     try {
+      if (isVercelHosted) {
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'item',
+            'data': item.toJson(),
+          },
+        );
+        return response.statusCode == 200 && response.data['success'] == true;
+      }
       final response = await _dio.post(
         '/items',
-        data: {
-          'id': item.id,
-          'userId': item.userId,
-          'userName': item.userName,
-          'name': item.title,
-          'title': item.title,
-          'description': item.description,
-          'type': item.type == ItemType.found ? 'found' : 'lost',
-          'status': item.status.name,
-          'category': item.category,
-          'areaName': item.locationName,
-          'latitude': item.latitude,
-          'longitude': item.longitude,
-          'timestamp': item.date.millisecondsSinceEpoch,
-          'photoUri': item.imageUrl,
-          'isFavorite': false,
-          'custodyType': item.custodyType.name,
-          'custodyLocation': item.custodyLocation,
-        },
+        data: item.toJson(),
       );
       return response.statusCode == 200 && response.data['success'] == true;
     } catch (e) {
@@ -204,7 +185,10 @@ class ApiService {
 
   /// 유저 물품 전체 동기화
   Future<bool> syncItems(String userId, List<LostFoundItemEntity> items) async {
-    if (kIsWeb && Uri.base.host.contains('vercel.app')) {
+    if (isVercelHosted) {
+      for (final item in items.take(20)) {
+        await createItem(item);
+      }
       return true;
     }
     try {
@@ -212,24 +196,7 @@ class ApiService {
         '/items/sync',
         data: {
           'userId': userId,
-          'items': items.map((item) => {
-            'id': item.id,
-            'userName': item.userName,
-            'name': item.title,
-            'title': item.title,
-            'description': item.description,
-            'type': item.type == ItemType.found ? 'found' : 'lost',
-            'status': item.status.name,
-            'category': item.category,
-            'areaName': item.locationName,
-            'latitude': item.latitude,
-            'longitude': item.longitude,
-            'timestamp': item.date.millisecondsSinceEpoch,
-            'photoUri': item.imageUrl,
-            'isFavorite': false,
-            'custodyType': item.custodyType.name,
-            'custodyLocation': item.custodyLocation,
-          }).toList(),
+          'items': items.map((item) => item.toJson()).toList(),
         },
       );
       return response.statusCode == 200 && response.data['success'] == true;
@@ -239,34 +206,103 @@ class ApiService {
     }
   }
 
-  static CustodyType _parseCustodyType(String? raw, bool isFound) {
-    switch (raw) {
-      case 'police':
-        return CustodyType.police;
-      case 'lostCenter':
-        return CustodyType.lostCenter;
-      case 'store':
-        return CustodyType.store;
-      case 'searching':
-        return CustodyType.searching;
-      case 'finder':
-        return CustodyType.finder;
-      default:
-        return isFound ? CustodyType.finder : CustodyType.searching;
+  /// 수령 요청 목록 동기화 조회
+  Future<List<ClaimEntity>> fetchClaims() async {
+    try {
+      if (isVercelHosted) {
+        final response = await _dio.get('/api/sync');
+        if (response.statusCode == 200 && response.data is Map) {
+          final rawClaims = response.data['claims'];
+          if (rawClaims is List) {
+            return rawClaims
+                .whereType<Map<String, dynamic>>()
+                .map(ClaimEntity.fromJson)
+                .toList();
+          }
+        }
+        return [];
+      }
+      final response = await _dio.get('/claims');
+      if (response.statusCode == 200 && response.data is List) {
+        return (response.data as List)
+            .whereType<Map<String, dynamic>>()
+            .map(ClaimEntity.fromJson)
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('[ApiService] Fetch claims error: $e');
+    }
+    return [];
+  }
+
+  /// 수령 요청 및 만남 약속 저장
+  Future<bool> upsertClaim(ClaimEntity claim) async {
+    try {
+      if (isVercelHosted) {
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'claim',
+            'data': claim.toJson(),
+          },
+        );
+        return response.statusCode == 200 && response.data['success'] == true;
+      }
+      final response = await _dio.post('/claims', data: claim.toJson());
+      return response.statusCode == 200 && response.data['success'] == true;
+    } catch (e) {
+      debugPrint('[ApiService] Upsert claim error: $e');
+      return false;
     }
   }
 
-  static ItemStatus _parseStatus(String? status) {
-    switch (status) {
-      case 'matching':
-        return ItemStatus.matching;
-      case 'claimed':
-        return ItemStatus.claimed;
-      case 'completed':
-      case 'returned':
-        return ItemStatus.returned;
-      default:
-        return ItemStatus.registered;
+  /// 1:1 안심채팅 메시지 내역 조회
+  Future<List<ChatMessageEntity>> fetchChatMessages(String roomId) async {
+    try {
+      if (isVercelHosted) {
+        final response = await _dio.get('/api/sync', queryParameters: {'roomId': roomId});
+        if (response.statusCode == 200 && response.data is Map) {
+          final rawMsgs = response.data['messages'];
+          if (rawMsgs is List) {
+            return rawMsgs
+                .whereType<Map<String, dynamic>>()
+                .map(ChatMessageEntity.fromJson)
+                .toList();
+          }
+        }
+        return [];
+      }
+      final response = await _dio.get('/chats/$roomId');
+      if (response.statusCode == 200 && response.data is List) {
+        return (response.data as List)
+            .whereType<Map<String, dynamic>>()
+            .map(ChatMessageEntity.fromJson)
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('[ApiService] Fetch chat error: $e');
+    }
+    return [];
+  }
+
+  /// 1:1 안심채팅 메시지 전송
+  Future<bool> sendChatMessage(ChatMessageEntity message) async {
+    try {
+      if (isVercelHosted) {
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'chat',
+            'data': message.toJson(),
+          },
+        );
+        return response.statusCode == 200 && response.data['success'] == true;
+      }
+      final response = await _dio.post('/chats/${message.roomId}', data: message.toJson());
+      return response.statusCode == 200 && response.data['success'] == true;
+    } catch (e) {
+      debugPrint('[ApiService] Send chat error: $e');
+      return false;
     }
   }
 }

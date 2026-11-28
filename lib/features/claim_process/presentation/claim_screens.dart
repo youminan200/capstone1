@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
+import 'package:findy_app/core/utils/locker_locations.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
@@ -141,9 +142,37 @@ class _ClaimRequestScreenState extends ConsumerState<ClaimRequestScreen> {
               maxLines: 3,
             ),
             const SizedBox(height: 16),
+            if (item.verificationQuestion != null && item.verificationQuestion!.trim().isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFFCD34D)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '🔑 습득자가 등록한 본인 확인 질문',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF92400E)),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item.verificationQuestion!,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF78350F)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             AppTextField(
               controller: _secretAnswerController,
-              labelText: '나만 아는 비밀 특징 (선택/권장)',
+              labelText: (item.verificationQuestion != null && item.verificationQuestion!.trim().isNotEmpty)
+                  ? '위 확인 질문에 대한 답변 (필수 권장)'
+                  : '나만 아는 비밀 특징 (선택/권장)',
               hintText: '예: 케이스 안쪽에 빨간색 작은 스티커가 붙어있음, 잠금화면 사진 등',
               maxLines: 3,
             ),
@@ -220,6 +249,16 @@ class ClaimManagementScreen extends ConsumerWidget {
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final claim = list[index];
+        final items = ref.watch(itemsProvider);
+        final matchedItem = items.where((i) => i.id == claim.itemId).firstOrNull;
+        final regionalZones = matchedItem != null
+            ? StorageLockerData.findNearbyLockers(
+                matchedItem.latitude,
+                matchedItem.longitude,
+                limit: 4,
+                regionHint: matchedItem.locationName,
+              ).map((l) => '${l.iconEmoji} ${l.name} (${l.address})').toList()
+            : null;
         return Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -245,7 +284,52 @@ class ClaimManagementScreen extends ConsumerWidget {
                 Text('신청 내용: ${claim.reason}', style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                 if (claim.secretFeatureAnswer != null && claim.secretFeatureAnswer!.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text('비밀 특징: ${claim.secretFeatureAnswer}', style: const TextStyle(fontSize: 12, color: AppColors.primary)),
+                  Text('비밀 특징 답변: ${claim.secretFeatureAnswer}', style: const TextStyle(fontSize: 12, color: AppColors.primary)),
+                ],
+                if (claim.meetingPlace != null && claim.meetingPlace!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: claim.handoffMode == 'locker' ? const Color(0xFFE0F2FE) : const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          claim.handoffMode == 'locker' ? '🔐 무인 보관함 비대면 인계 예약됨' : '🤝 직접 만남 약속 확정됨',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                            color: claim.handoffMode == 'locker' ? const Color(0xFF0369A1) : const Color(0xFF15803D),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '장소: ${claim.meetingPlace}${(claim.meetingSchedule ?? '').isNotEmpty ? " · ${claim.meetingSchedule}" : ""}',
+                          style: const TextStyle(fontSize: 11.5, color: AppColors.textPrimary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (matchedItem?.lockerDepositCode != null && claim.status == ClaimStatus.approved) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE0F2FE),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF7DD3FC)),
+                    ),
+                    child: Text(
+                      '🔐 보관함 예치 정보: ${matchedItem!.lockerDepositCode}',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0369A1)),
+                    ),
+                  ),
                 ],
                 const Divider(height: 20),
                 if (isSent) ...[
@@ -268,8 +352,13 @@ class ClaimManagementScreen extends ConsumerWidget {
                             label: const Text('1:1 안심채팅·만남약속', style: TextStyle(fontSize: 12)),
                             onPressed: () => showSafeChatSheet(
                               context,
-                              partnerName: '습득 보관자',
+                              partnerName: matchedItem?.userName ?? '습득 보관자',
                               itemTitle: claim.itemTitle,
+                              customSafeZones: regionalZones,
+                              roomId: claim.id,
+                              itemId: claim.itemId,
+                              claimId: claim.id,
+                              isKeeper: false,
                             ),
                           ),
                           if (claim.status == ClaimStatus.approved) ...[
@@ -309,6 +398,11 @@ class ClaimManagementScreen extends ConsumerWidget {
                               context,
                               partnerName: claim.requesterName,
                               itemTitle: claim.itemTitle,
+                              customSafeZones: regionalZones,
+                              roomId: claim.id,
+                              itemId: claim.itemId,
+                              claimId: claim.id,
+                              isKeeper: true,
                             ),
                           ),
                           const SizedBox(width: 6),
