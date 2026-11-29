@@ -52,3 +52,8 @@ app.*.map.json
 .env.local
 node_modules/
 
+# Android Play Store signing secrets
+android/key.properties
+*.jks
+*.keystore
+

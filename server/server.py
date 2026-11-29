@@ -1,6 +1,9 @@
 from flask import Flask, request, jsonify, render_template_string
 from flask_cors import CORS
+import hashlib
+import hmac
 import os
+import secrets
 import sqlite3
 import time
 
@@ -95,6 +98,32 @@ def is_unique_violation(exc):
     if psycopg is not None and isinstance(exc, psycopg.IntegrityError):
         return True
     return 'unique' in str(exc).lower() or 'duplicate key' in str(exc).lower()
+
+
+def hash_password(raw):
+    text = (raw or '').strip()
+    if not text:
+        return ''
+    if text.startswith('pbkdf2_sha256$'):
+        return text
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac('sha256', text.encode('utf-8'), salt.encode('utf-8'), 100000).hex()
+    return f'pbkdf2_sha256${salt}${digest}'
+
+
+def verify_password(raw, stored):
+    candidate = (raw or '').strip()
+    saved = (stored or '').strip()
+    if not saved:
+        return False
+    if saved.startswith('pbkdf2_sha256$'):
+        parts = saved.split('$')
+        if len(parts) != 3:
+            return False
+        _, salt, expected_hex = parts
+        actual_hex = hashlib.pbkdf2_hmac('sha256', candidate.encode('utf-8'), salt.encode('utf-8'), 100000).hex()
+        return hmac.compare_digest(actual_hex, expected_hex)
+    return hmac.compare_digest(candidate, saved)
 
 
 def init_db():
@@ -397,9 +426,10 @@ def register():
     conn = get_db()
     cursor = conn.cursor()
     try:
+        hashed_pw = hash_password(password_hash)
         cursor.execute(
             q('INSERT INTO users (id, username, password_hash, email) VALUES (?, ?, ?, ?)'),
-            (user_id, username, password_hash, email),
+            (user_id, username, hashed_pw, email),
         )
         conn.commit()
         return jsonify({
@@ -427,13 +457,13 @@ def login():
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute(
-        q('SELECT * FROM users WHERE (username = ? OR email = ?) AND password_hash = ?'),
-        (username, username, password_hash),
+        q('SELECT * FROM users WHERE (username = ? OR email = ?)'),
+        (username, username),
     )
     user = cursor.fetchone()
     conn.close()
 
-    if user:
+    if user and verify_password(password_hash, user['password_hash']):
         return jsonify({
             'success': True,
             'user': {
@@ -443,6 +473,24 @@ def login():
             },
         })
     return jsonify({'success': False, 'message': '아이디 또는 비밀번호가 일치하지 않습니다.'}), 401
+
+
+@app.route('/users/<user_id>', methods=['DELETE'])
+def delete_user(user_id):
+    conn = get_db()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(q('DELETE FROM chat_messages WHERE sender_id = ?'), (user_id,))
+        cursor.execute(q('DELETE FROM claims WHERE requester_id = ?'), (user_id,))
+        cursor.execute(q('DELETE FROM items WHERE user_id = ?'), (user_id,))
+        cursor.execute(q('DELETE FROM users WHERE id = ?'), (user_id,))
+        conn.commit()
+        return jsonify({'success': True, 'deletedUserId': user_id})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 500
+    finally:
+        conn.close()
 
 
 @app.route('/items', methods=['GET'])

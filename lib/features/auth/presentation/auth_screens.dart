@@ -587,6 +587,103 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
               icon: Icons.home_rounded,
               onPressed: () => context.go('/main'),
             ),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '개인정보 및 계정 관리',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.privacy_tip_outlined, size: 18),
+                      label: const Text('개인정보처리방침 보기'),
+                      onPressed: () async {
+                        final uri = Uri.parse('${ApiService.officialWebUrl}/privacy.html');
+                        final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        if (!launched) {
+                          await launchUrl(uri, mode: LaunchMode.platformDefault);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.logout, size: 18),
+                      label: const Text('로그아웃'),
+                      onPressed: () => context.go('/login'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.delete_forever_outlined, size: 18, color: AppColors.error),
+                      label: const Text(
+                        '회원 탈퇴 (계정 및 데이터 삭제)',
+                        style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold),
+                      ),
+                      onPressed: () async {
+                        final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                            title: const Text('회원 탈퇴 및 데이터 삭제'),
+                            content: const Text(
+                              '계정 정보와 내가 등록한 분실·습득물, 수령 요청 및 채팅 내역이 영구 삭제되며 복구할 수 없습니다.\n정말 탈퇴하시겠습니까?',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.of(ctx).pop(false),
+                                child: const Text('취소'),
+                              ),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+                                onPressed: () => Navigator.of(ctx).pop(true),
+                                child: const Text('영구 삭제', style: TextStyle(color: Colors.white)),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirmed != true || !context.mounted) return;
+
+                        await ApiService.instance.deleteAccount(
+                          userId: user.id,
+                          email: user.email,
+                        );
+                        ref.read(registeredUsersProvider.notifier).removeUser(user.id);
+                        ref.read(currentUserProvider.notifier).state = const UserEntity(
+                          id: 'user-guest',
+                          email: 'guest@findy.kr',
+                          name: '게스트',
+                          trustScore: 100,
+                          isAdmin: false,
+                        );
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('계정과 관련 데이터가 모두 삭제되었습니다.'),
+                          ),
+                        );
+                        context.go('/login');
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 24),
           ],
         ),

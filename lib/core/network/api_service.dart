@@ -10,15 +10,22 @@ class ApiService {
   /// Vercel 정적+서버리스 호스팅 여부
   static bool get isVercelHosted => kIsWeb && Uri.base.host.contains('vercel.app');
 
+  /// 로컬 Flask 테스트용 플래그 (`--dart-define=USE_LOCAL_DB=true` 시에만 로컬 5000포트 사용)
+  static const bool useLocalFlaskServer = bool.fromEnvironment('USE_LOCAL_DB', defaultValue: false);
+
+  /// 프로덕션 클라우드 API(Neon PostgreSQL `/api/sync`) 사용 여부
+  static bool get usesCloudSyncApi =>
+      kIsWeb ? Uri.base.host.contains('vercel.app') : !useLocalFlaskServer;
+
   /// 실제 배포된 Findy 공식 웹앱 도메인
   static const String officialWebUrl = 'https://findy-1-nine.vercel.app';
 
   static String get baseUrl {
+    if (usesCloudSyncApi) {
+      return kIsWeb ? Uri.base.origin : officialWebUrl;
+    }
     if (kIsWeb) {
       final host = Uri.base.host;
-      if (host.contains('vercel.app')) {
-        return Uri.base.origin;
-      }
       if (host.isNotEmpty) {
         return 'http://$host:5000';
       }
@@ -50,12 +57,12 @@ class ApiService {
 
   /// 서버 연결 상태 확인
   Future<bool> checkHealth() async {
-    if (isVercelHosted) {
+    if (usesCloudSyncApi) {
       try {
         final res = await _dio.get('/api/sync');
         return res.statusCode == 200 && res.data is Map && res.data['success'] == true;
       } catch (e) {
-        debugPrint('[ApiService] Vercel sync check failed: $e');
+        debugPrint('[ApiService] Cloud sync check failed: $e');
         return false;
       }
     }
@@ -76,7 +83,7 @@ class ApiService {
     String? id,
   }) async {
     final userId = id ?? 'user-${DateTime.now().millisecondsSinceEpoch}';
-    if (isVercelHosted) {
+    if (usesCloudSyncApi) {
       try {
         final response = await _dio.post(
           '/api/sync',
@@ -135,7 +142,7 @@ class ApiService {
     required String username,
     required String password,
   }) async {
-    if (isVercelHosted) {
+    if (usesCloudSyncApi) {
       try {
         final response = await _dio.post(
           '/api/sync',
@@ -175,10 +182,34 @@ class ApiService {
     return null;
   }
 
+  /// 회원 탈퇴 (계정 및 사용자 데이터 영구 삭제)
+  Future<bool> deleteAccount({required String userId, String? email}) async {
+    try {
+      if (usesCloudSyncApi) {
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'delete_user',
+            'data': {
+              'id': userId,
+              'email': email ?? '',
+            },
+          },
+        );
+        return response.statusCode == 200 && response.data['success'] == true;
+      }
+      final response = await _dio.delete('/users/$userId');
+      return response.statusCode == 200 && response.data['success'] == true;
+    } catch (e) {
+      debugPrint('[ApiService] Delete account error: $e');
+      return false;
+    }
+  }
+
   /// 전체 물품 목록 가져오기
   Future<List<LostFoundItemEntity>> fetchItems({String? userId}) async {
     try {
-      if (isVercelHosted) {
+      if (usesCloudSyncApi) {
         final response = await _dio.get('/api/sync');
         if (response.statusCode == 200 && response.data is Map) {
           final rawItems = response.data['items'];
@@ -211,7 +242,7 @@ class ApiService {
   /// 물품 단건 등록/업데이트
   Future<bool> createItem(LostFoundItemEntity item) async {
     try {
-      if (isVercelHosted) {
+      if (usesCloudSyncApi) {
         final response = await _dio.post(
           '/api/sync',
           data: {
@@ -234,7 +265,7 @@ class ApiService {
 
   /// 유저 물품 전체 동기화
   Future<bool> syncItems(String userId, List<LostFoundItemEntity> items) async {
-    if (isVercelHosted) {
+    if (usesCloudSyncApi) {
       for (final item in items.take(20)) {
         await createItem(item);
       }
@@ -258,7 +289,7 @@ class ApiService {
   /// 수령 요청 목록 동기화 조회
   Future<List<ClaimEntity>> fetchClaims() async {
     try {
-      if (isVercelHosted) {
+      if (usesCloudSyncApi) {
         final response = await _dio.get('/api/sync');
         if (response.statusCode == 200 && response.data is Map) {
           final rawClaims = response.data['claims'];
@@ -287,7 +318,7 @@ class ApiService {
   /// 수령 요청 및 만남 약속 저장
   Future<bool> upsertClaim(ClaimEntity claim) async {
     try {
-      if (isVercelHosted) {
+      if (usesCloudSyncApi) {
         final response = await _dio.post(
           '/api/sync',
           data: {
@@ -308,7 +339,7 @@ class ApiService {
   /// 1:1 안심채팅 메시지 내역 조회
   Future<List<ChatMessageEntity>> fetchChatMessages(String roomId) async {
     try {
-      if (isVercelHosted) {
+      if (usesCloudSyncApi) {
         final response = await _dio.get('/api/sync', queryParameters: {'roomId': roomId});
         if (response.statusCode == 200 && response.data is Map) {
           final rawMsgs = response.data['messages'];
@@ -337,7 +368,7 @@ class ApiService {
   /// 1:1 안심채팅 메시지 전송
   Future<bool> sendChatMessage(ChatMessageEntity message) async {
     try {
-      if (isVercelHosted) {
+      if (usesCloudSyncApi) {
         final response = await _dio.post(
           '/api/sync',
           data: {

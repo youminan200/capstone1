@@ -1,9 +1,36 @@
 // Vercel Serverless API for Findy (PostgreSQL-backed with Upstash/Memory fallback)
+const crypto = require('crypto');
+
 let Pool = null;
 try {
   ({ Pool } = require('pg'));
 } catch (_) {
   Pool = null;
+}
+
+function hashPassword(raw) {
+  const str = (raw || '').toString();
+  if (!str) return '';
+  if (str.startsWith('scrypt$')) return str;
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(str, salt, 32).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(raw, stored) {
+  const input = (raw || '').toString();
+  const saved = (stored || '').toString();
+  if (!saved) return false;
+  if (saved.startsWith('scrypt$')) {
+    const parts = saved.split('$');
+    if (parts.length !== 3) return false;
+    const [, salt, hexKey] = parts;
+    const derived = crypto.scryptSync(input, salt, 32);
+    const savedBuf = Buffer.from(hexKey, 'hex');
+    if (derived.length !== savedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, savedBuf);
+  }
+  return input === saved;
 }
 
 const MAX_ITEMS = 200;
@@ -282,9 +309,10 @@ async function handlePostgres(req, res, pool) {
         return res.status(400).json({ success: false, message: 'Missing username or password' });
       }
       try {
+        const hashedPw = hashPassword(passwordHash);
         await pool.query(
           'INSERT INTO users (id, username, password_hash, email) VALUES ($1, $2, $3, $4)',
-          [userId, username, passwordHash, email],
+          [userId, username, hashedPw, email],
         );
         return res.status(200).json({
           success: true,
@@ -303,10 +331,10 @@ async function handlePostgres(req, res, pool) {
       const username = (data.username || '').trim();
       const passwordHash = data.passwordHash || data.password || '';
       const uRes = await pool.query(
-        'SELECT id, username, email FROM users WHERE (username = $1 OR email = $1) AND password_hash = $2 LIMIT 1',
-        [username, passwordHash],
+        'SELECT id, username, email, password_hash FROM users WHERE (username = $1 OR email = $1) LIMIT 1',
+        [username],
       );
-      if (uRes.rows.length > 0) {
+      if (uRes.rows.length > 0 && verifyPassword(passwordHash, uRes.rows[0].password_hash)) {
         const u = uRes.rows[0];
         return res.status(200).json({
           success: true,
@@ -315,6 +343,28 @@ async function handlePostgres(req, res, pool) {
         });
       }
       return res.status(401).json({ success: false, message: '아이디 또는 비밀번호가 일치하지 않습니다.' });
+    }
+
+    if (kind === 'delete_user') {
+      const userId = (data.id || '').toString().trim();
+      const email = (data.email || '').toString().trim();
+      if (!userId && !email) {
+        return res.status(400).json({ success: false, message: 'Missing user id or email' });
+      }
+      if (userId) {
+        await pool.query('DELETE FROM chat_messages WHERE sender_id = $1', [userId]);
+        await pool.query('DELETE FROM claims WHERE requester_id = $1', [userId]);
+        await pool.query('DELETE FROM items WHERE user_id = $1', [userId]);
+      }
+      await pool.query(
+        "DELETE FROM users WHERE id = $1 OR ($2 <> '' AND (email = $2 OR username = $2))",
+        [userId, email],
+      );
+      return res.status(200).json({
+        success: true,
+        db: 'postgresql',
+        deletedUserId: userId,
+      });
     }
 
     if (kind === 'item') {
@@ -532,7 +582,7 @@ module.exports = async (req, res) => {
       if (dup) {
         return res.status(400).json({ success: false, message: '이미 존재하는 아이디(Username)입니다.' });
       }
-      const userObj = { id: userId, username, passwordHash, email };
+      const userObj = { id: userId, username, passwordHash: hashPassword(passwordHash), email };
       state.users = upsertById(state.users || [], userObj, 500);
       await saveFallbackState(state);
       return res.status(200).json({
@@ -545,7 +595,7 @@ module.exports = async (req, res) => {
       const username = (data.username || '').trim();
       const passwordHash = data.passwordHash || data.password || '';
       const matched = (state.users || []).find(
-        (u) => (u.username === username || u.email === username) && u.passwordHash === passwordHash,
+        (u) => (u.username === username || u.email === username) && verifyPassword(passwordHash, u.passwordHash),
       );
       if (matched) {
         return res.status(200).json({
@@ -555,6 +605,24 @@ module.exports = async (req, res) => {
         });
       }
       return res.status(401).json({ success: false, message: '아이디 또는 비밀번호가 일치하지 않습니다.' });
+    }
+    if (kind === 'delete_user') {
+      const userId = (data.id || '').toString().trim();
+      const email = (data.email || '').toString().trim();
+      state.users = (state.users || []).filter(
+        (u) => u.id !== userId && (!email || (u.email !== email && u.username !== email)),
+      );
+      state.items = (state.items || []).filter((i) => i.userId !== userId);
+      state.claims = (state.claims || []).filter((c) => c.requesterId !== userId);
+      Object.keys(state.chats || {}).forEach((room) => {
+        state.chats[room] = (state.chats[room] || []).filter((m) => m.senderId !== userId);
+      });
+      await saveFallbackState(state);
+      return res.status(200).json({
+        success: true,
+        db: fallbackDb,
+        deletedUserId: userId,
+      });
     }
     if (kind === 'item') {
       state.items = upsertById(state.items, data, MAX_ITEMS);

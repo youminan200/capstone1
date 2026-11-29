@@ -668,6 +668,10 @@ class RegisteredUsersNotifier extends StateNotifier<List<RegisteredAccount>> {
     ];
   }
 
+  void removeUser(String userId) {
+    state = state.where((acc) => acc.user.id != userId).toList();
+  }
+
   RegisteredAccount? findByEmail(String email) {
     try {
       return state.firstWhere((acc) => acc.user.email.trim().toLowerCase() == email.trim().toLowerCase());
