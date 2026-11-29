@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -603,6 +604,26 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                   ),
                   const SizedBox(height: 10),
+                  if (kIsWeb) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.android_rounded, size: 18, color: Color(0xFF15803D)),
+                        label: const Text(
+                          'Android 앱 (APK) 다운로드',
+                          style: TextStyle(color: Color(0xFF15803D), fontWeight: FontWeight.bold),
+                        ),
+                        onPressed: () async {
+                          final uri = Uri.parse('${ApiService.officialWebUrl}/download.html');
+                          final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          if (!launched) {
+                            await launchUrl(uri, mode: LaunchMode.platformDefault);
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(

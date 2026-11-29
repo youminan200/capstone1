@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://findy-1-nine.vercel.app/sitemap.xml
+

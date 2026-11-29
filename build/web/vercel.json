@@ -1,8 +1,27 @@
 {
   "version": 2,
+  "headers": [
+    {
+      "source": "/Findy.apk",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"Findy.apk\""
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|canvaskit/|icons/|favicon\\.png|flutter\\.js|flutter_bootstrap\\.js|flutter_service_worker\\.js|main\\.dart\\.js|manifest\\.json|version\\.json|kakao_map\\.html|privacy\\.html).*)",
+      "source": "/((?!api/|assets/|canvaskit/|icons/|favicon\\.png|flutter\\.js|flutter_bootstrap\\.js|flutter_service_worker\\.js|main\\.dart\\.js|manifest\\.json|version\\.json|kakao_map\\.html|privacy\\.html|download\\.html|robots\\.txt|sitemap\\.xml|Findy\\.apk).*)",
       "destination": "/index.html"
     }
   ]
