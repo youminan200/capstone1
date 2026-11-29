@@ -29,7 +29,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.findy.app.findy_app"
+        applicationId = "kr.findy.lostfound"
         minSdk = maxOf(flutter.minSdkVersion, 21)
         targetSdk = maxOf(flutter.targetSdkVersion, 35)
         versionCode = flutter.versionCode
