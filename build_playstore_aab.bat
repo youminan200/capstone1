@@ -17,6 +17,14 @@ rmdir /S /Q "android\.gradle" >nul 2>&1
 
 set FLUTTER_ROOT=E:\flutter
 
+echo Syncing app version metadata...
+python "scripts\sync_app_version.py" %*
+if errorlevel 1 (
+    echo [ERROR] Version sync failed.
+    pause
+    exit /b 1
+)
+
 echo Building signed Android App Bundle (.aab)...
 "E:\flutter\bin\cache\dart-sdk\bin\dart.exe" --packages="E:\flutter\packages\flutter_tools\.dart_tool\package_config.json" "E:\flutter\bin\cache\flutter_tools.snapshot" build appbundle --release
 if errorlevel 1 (

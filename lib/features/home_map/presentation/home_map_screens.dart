@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
+import 'package:findy_app/core/utils/app_update_checker.dart';
 import 'package:findy_app/core/utils/external_map_launcher.dart';
 import 'package:findy_app/core/utils/location_service.dart';
 import 'package:findy_app/core/utils/locker_locations.dart';
@@ -23,6 +24,14 @@ class MainNavigationShell extends StatefulWidget {
 }
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateChecker.checkOnce(context);
+    });
+  }
+
   int _calculateSelectedIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.path;
     if (location.startsWith('/main/map')) return 1;

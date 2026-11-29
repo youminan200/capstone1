@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/core/network/api_service.dart';
+import 'package:findy_app/core/utils/app_update_checker.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
@@ -27,6 +28,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppUpdateChecker.checkOnce(context);
+    });
   }
 
   Future<void> _handleLogin() async {
@@ -620,6 +624,19 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                             await launchUrl(uri, mode: LaunchMode.platformDefault);
                           }
                         },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ] else ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.system_update_outlined, size: 18, color: AppColors.primary),
+                        label: const Text(
+                          '앱 업데이트 확인 (현재 v${AppUpdateChecker.currentVersion})',
+                          style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold),
+                        ),
+                        onPressed: () => AppUpdateChecker.checkAndPrompt(context, silentIfUpToDate: false),
                       ),
                     ),
                     const SizedBox(height: 8),
