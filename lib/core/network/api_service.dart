@@ -50,8 +50,14 @@ class ApiService {
 
   /// 서버 연결 상태 확인
   Future<bool> checkHealth() async {
-    if (kIsWeb && Uri.base.host.contains('vercel.app')) {
-      return false;
+    if (isVercelHosted) {
+      try {
+        final res = await _dio.get('/api/sync');
+        return res.statusCode == 200 && res.data is Map && res.data['success'] == true;
+      } catch (e) {
+        debugPrint('[ApiService] Vercel sync check failed: $e');
+        return false;
+      }
     }
     try {
       final res = await _dio.get('/health');
@@ -69,9 +75,35 @@ class ApiService {
     required String email,
     String? id,
   }) async {
-    if (kIsWeb && Uri.base.host.contains('vercel.app')) {
+    final userId = id ?? 'user-${DateTime.now().millisecondsSinceEpoch}';
+    if (isVercelHosted) {
+      try {
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'register',
+            'data': {
+              'id': userId,
+              'username': username,
+              'passwordHash': password,
+              'email': email,
+            },
+          },
+        );
+        if (response.statusCode == 200 && response.data['success'] == true) {
+          return response.data['user'] as Map<String, dynamic>?;
+        }
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 400) {
+          final msg = e.response?.data?['message'] ?? e.message;
+          throw Exception(msg);
+        }
+        debugPrint('[ApiService] Vercel register fallback: $e');
+      } catch (e) {
+        debugPrint('[ApiService] Vercel register error fallback: $e');
+      }
       return {
-        'id': id ?? 'user-${DateTime.now().millisecondsSinceEpoch}',
+        'id': userId,
         'username': username,
         'email': email,
       };
@@ -80,7 +112,7 @@ class ApiService {
       final response = await _dio.post(
         '/register',
         data: {
-          'id': id ?? 'user-${DateTime.now().millisecondsSinceEpoch}',
+          'id': userId,
           'username': username,
           'passwordHash': password,
           'email': email,
@@ -103,7 +135,24 @@ class ApiService {
     required String username,
     required String password,
   }) async {
-    if (kIsWeb && Uri.base.host.contains('vercel.app')) {
+    if (isVercelHosted) {
+      try {
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'login',
+            'data': {
+              'username': username,
+              'passwordHash': password,
+            },
+          },
+        );
+        if (response.statusCode == 200 && response.data['success'] == true) {
+          return response.data['user'] as Map<String, dynamic>?;
+        }
+      } catch (e) {
+        debugPrint('[ApiService] Vercel login check fallback: $e');
+      }
       return null;
     }
     try {

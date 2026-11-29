@@ -46,3 +46,9 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 .vercel
+
+# Environment & Node dependencies
+.env
+.env.local
+node_modules/
+

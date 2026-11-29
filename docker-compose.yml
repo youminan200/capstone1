@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: findy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: findy
+      POSTGRES_USER: findy
+      POSTGRES_PASSWORD: findy_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - findy_pgdata:/var/lib/postgresql/data
+      - ./server/schema_postgres.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U findy -d findy"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  findy_pgdata:
+
