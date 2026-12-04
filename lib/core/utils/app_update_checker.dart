@@ -9,8 +9,8 @@ import 'package:findy_app/core/theme/app_theme.dart';
 class AppUpdateChecker {
   AppUpdateChecker._();
 
-  static const String currentVersion = '1.0.12';
-  static const int currentBuildNumber = 13;
+  static const String currentVersion = '1.0.13';
+  static const int currentBuildNumber = 14;
   static bool _checkedThisSession = false;
 
   static Future<void> checkOnce(BuildContext context) async {

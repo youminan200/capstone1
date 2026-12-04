@@ -181,7 +181,33 @@ class _MatchingRecommendScreenState extends ConsumerState<MatchingRecommendScree
     if (currentItem == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('AI 스마트 매칭 추천')),
-        body: const Center(child: Text('등록된 물품이 없습니다.')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircleAvatar(
+                  radius: 30,
+                  backgroundColor: AppColors.primaryContainer,
+                  child: Icon(Icons.auto_awesome_outlined, size: 32, color: AppColors.primary),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  '아직 매칭할 등록 물품이 없습니다.\n분실물이나 습득물을 먼저 등록해 보세요!',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14.5, color: AppColors.textSecondary, height: 1.45),
+                ),
+                const SizedBox(height: 18),
+                ElevatedButton.icon(
+                  onPressed: () => context.push('/item/register'),
+                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                  label: const Text('분실·습득물 등록하기'),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
 

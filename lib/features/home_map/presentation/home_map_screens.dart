@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -250,6 +251,22 @@ class DashboardScreen extends ConsumerWidget {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.share_rounded),
+            tooltip: '친구에게 Findy 앱 공유',
+            onPressed: () async {
+              await Clipboard.setData(
+                const ClipboardData(text: '${ApiService.officialWebUrl}/download.html'),
+              );
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  backgroundColor: AppColors.primary,
+                  content: Text('🔗 Findy 앱 설치·초대 링크가 클립보드에 복사되었습니다!'),
+                ),
+              );
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.mark_email_unread_outlined),
             tooltip: '개발자에게 피드백 보내기',
             onPressed: () => showFeedbackDialog(context, ref),
@@ -285,7 +302,7 @@ class DashboardScreen extends ConsumerWidget {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () async => await Future.delayed(const Duration(milliseconds: 500)),
+        onRefresh: () => ref.read(itemsProvider.notifier).loadFromDb(),
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Column(
@@ -652,10 +669,17 @@ class DashboardScreen extends ConsumerWidget {
                     Expanded(
                       child: _QuickActionCard(
                         title: 'AI 추천 매칭',
-                        subtitle: '유사도 95% 이상 발견',
+                        subtitle: '실물 사진·GPS AI 분석',
                         icon: Icons.auto_fix_high,
                         color: const Color(0xFF9C27B0),
-                        onTap: () => context.push('/matching/item-dj-2'),
+                        onTap: () {
+                          final target = items.where((i) => i.userId == user.id).firstOrNull ?? items.firstOrNull;
+                          if (target != null) {
+                            context.push('/matching/${target.id}');
+                          } else {
+                            context.push('/search');
+                          }
+                        },
                       ),
                     ),
                   ],
@@ -709,17 +733,88 @@ class DashboardScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
 
-              // 리스트
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: items.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  final item = items[index];
-                  return _ItemFeedCard(item: item);
-                },
-              ),
+              // 리스트 (빈 상태 안내 + 앱 초대 공유 포함)
+              if (items.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    children: [
+                      const CircleAvatar(
+                        radius: 28,
+                        backgroundColor: AppColors.primaryContainer,
+                        child: Icon(Icons.travel_explore_rounded, size: 30, color: AppColors.primary),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        '아직 등록된 분실·습득물이 없습니다',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        '첫 번째 분실물이나 습득물을 등록해 실시간 AI 매칭을 시작해 보세요!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: () => context.push('/item/register'),
+                              icon: const Icon(Icons.add_circle_outline, size: 17),
+                              label: const Text('물품 등록하기', style: TextStyle(fontSize: 12.5)),
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 42),
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                await Clipboard.setData(
+                                  const ClipboardData(text: '${ApiService.officialWebUrl}/download.html'),
+                                );
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    backgroundColor: AppColors.primary,
+                                    content: Text('🔗 Findy 앱 초대 링크가 복사되었습니다! 지인에게 공유해 보세요.'),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.share_rounded, size: 17),
+                              label: const Text('앱 초대 링크 복사', style: TextStyle(fontSize: 12.5)),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 42),
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: items.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    return _ItemFeedCard(item: item);
+                  },
+                ),
               const SizedBox(height: 30),
             ],
           ),

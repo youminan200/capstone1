@@ -110,28 +110,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         return;
       }
     } on ApiAuthException catch (e) {
-      final isBuiltInDemo = email.toLowerCase() == 'user@findy.kr' && password == 'password123';
-      if (e.statusCode == 401 && isBuiltInDemo) {
-        try {
-          final seeded = await ApiService.instance.register(
-            id: 'user-demo-1',
-            username: '민경훈',
-            email: 'user@findy.kr',
-            password: 'password123',
-          );
-          if (seeded != null) {
-            final demoUser = UserEntity(
-              id: seeded['id']?.toString() ?? 'user-demo-1',
-              email: seeded['email']?.toString() ?? 'user@findy.kr',
-              name: seeded['username']?.toString() ?? '민경훈',
-              trustScore: 98,
-              isAdmin: false,
-            );
-            await completeLogin(demoUser, '체험용 계정으로 안전하게 로그인했습니다.');
-            return;
-          }
-        } catch (_) {}
-      }
       if (!mounted) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -223,21 +201,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 28),
-                  // 로그인 계정 힌트 및 원클릭 자동 입력 배너
+                  // 신규 사용자 간편 회원가입 안내 배너
                   InkWell(
-                    onTap: () {
-                      setState(() {
-                        _emailController.text = 'user@findy.kr';
-                        _passwordController.text = 'password123';
-                      });
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('체험용 계정(user@findy.kr)이 자동 입력되었습니다. [로그인하기]를 눌러주세요!'),
-                          backgroundColor: AppColors.primary,
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                    },
+                    onTap: () => context.push('/register'),
                     borderRadius: BorderRadius.circular(14),
                     child: Container(
                       width: double.infinity,
@@ -249,21 +215,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.lightbulb_outline_rounded, color: AppColors.primary, size: 20),
+                          const Icon(Icons.verified_user_outlined, color: AppColors.primary, size: 20),
                           const SizedBox(width: 10),
                           const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '빠른 로그인 힌트 (터치 시 자동 입력)',
+                                  '처음이신가요? 10초 무료 회원가입',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
                                 ),
                                 SizedBox(height: 2),
                                 Text(
-                                  'user@findy.kr  /  password123',
+                                  '가입 후 AI 사진 매칭·실시간 알림·무료 QR 스티커를 이용해 보세요.',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
@@ -279,7 +245,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Text(
-                              '자동입력',
+                              '가입하기',
                               style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
                             ),
                           ),
@@ -291,7 +257,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   AppTextField(
                     controller: _emailController,
                     labelText: '이메일 또는 아이디',
-                    hintText: '예: user@findy.kr',
+                    hintText: '예: name@example.com',
                     prefixIcon: Icons.email_outlined,
                     keyboardType: TextInputType.emailAddress,
                   ),
@@ -311,25 +277,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _emailController.text = 'user@findy.kr';
-                          _passwordController.text = 'password123';
-                        });
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('체험용 계정(user@findy.kr / password123)이 입력되었습니다.'),
-                          ),
-                        );
-                      },
-                      child: const Text('체험 계정 자동 입력', style: TextStyle(color: AppColors.primary, fontSize: 13)),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 20),
                   AppButton(
                     text: '로그인하기',
                     isLoading: _isLoading,

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/core/utils/web_notifier.dart';
+import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 
 /// 알림 내역 화면
@@ -119,33 +120,14 @@ class AdminDashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
-  // 모의 신고 목록
-  final List<Map<String, dynamic>> _reports = [
-    {
-      'id': 'rep-1',
-      'title': '허위 등록 및 영리 목적 광고 의심',
-      'itemTitle': '최신 아이폰 15 프로 미개봉 습득',
-      'reporter': '김민수',
-      'targetUser': '악성유저A',
-      'date': '2026-10-01 11:20',
-      'status': '처리대기',
-      'content': '연락처로 전화해보니 통신사 폰 가입 영업을 유도합니다.',
-    },
-    {
-      'id': 'rep-2',
-      'title': '분실물 수령 시 금전 요구',
-      'itemTitle': '갤럭시 버즈 2 프로',
-      'reporter': '이지원',
-      'targetUser': '보관자B',
-      'date': '2026-09-30 18:45',
-      'status': '처리완료',
-      'content': '사례금으로 50만원을 주지 않으면 경찰서에 안 넘기겠다고 협박합니다.',
-    },
-  ];
+  final List<Map<String, dynamic>> _reports = [];
 
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
+    final items = ref.watch(itemsProvider);
+    final matchedOrReturnedCount =
+        items.where((i) => i.status == ItemStatus.returned || i.status == ItemStatus.matching).length;
     if (!user.isAdmin) {
       return Scaffold(
         appBar: AppBar(title: const Text('접근 제한')),
@@ -200,7 +182,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 Expanded(
                   child: _StatCard(
                     title: '총 등록 물품',
-                    value: '1,248건',
+                    value: '${items.length}건',
                     icon: Icons.inventory_2,
                     color: AppColors.primary,
                   ),
@@ -208,8 +190,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: _StatCard(
-                    title: 'AI 매칭 성공',
-                    value: '842건',
+                    title: '매칭·반환 진행',
+                    value: '$matchedOrReturnedCount건',
                     icon: Icons.auto_awesome,
                     color: const Color(0xFF00C853),
                   ),

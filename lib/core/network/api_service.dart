@@ -428,8 +428,8 @@ class ApiService {
     return null;
   }
 
-  /// 전체 물품 목록 가져오기 (페이징 지원)
-  Future<List<LostFoundItemEntity>> fetchItems({
+  /// 전체 물품 목록 가져오기 (네트워크 오류/비정상 응답 시 null 반환, 정상 빈 목록은 [] 반환)
+  Future<List<LostFoundItemEntity>?> fetchItemsOrNull({
     String? userId,
     int limit = 80,
     int offset = 0,
@@ -448,8 +448,9 @@ class ApiService {
                 .map(LostFoundItemEntity.fromJson)
                 .toList();
           }
+          return const [];
         }
-        return [];
+        return null;
       }
       final response = await _dio.get(
         '/items',
@@ -465,7 +466,16 @@ class ApiService {
     } catch (e) {
       debugPrint('[ApiService] Fetch items error: $e');
     }
-    return [];
+    return null;
+  }
+
+  /// 전체 물품 목록 가져오기 (페이징 지원)
+  Future<List<LostFoundItemEntity>> fetchItems({
+    String? userId,
+    int limit = 80,
+    int offset = 0,
+  }) async {
+    return await fetchItemsOrNull(userId: userId, limit: limit, offset: offset) ?? [];
   }
 
   /// 물품 단건 등록/업데이트
@@ -542,10 +552,11 @@ class ApiService {
     }
   }
 
-  /// 수령 요청 목록 동기화 조회
-  Future<List<ClaimEntity>> fetchClaims() async {
+  /// 수령 요청 목록 동기화 조회 (네트워크 오류/미인증 시 null 반환)
+  Future<List<ClaimEntity>?> fetchClaimsOrNull() async {
     try {
       if (usesCloudSyncApi) {
+        if (!hasSession) return null;
         final response = await _dio.get('/api/sync');
         if (response.statusCode == 200 && response.data is Map) {
           final rawClaims = response.data['claims'];
@@ -555,8 +566,9 @@ class ApiService {
                 .map(ClaimEntity.fromJson)
                 .toList();
           }
+          return const [];
         }
-        return [];
+        return null;
       }
       final response = await _dio.get('/claims');
       if (response.statusCode == 200 && response.data is List) {
@@ -568,7 +580,12 @@ class ApiService {
     } catch (e) {
       debugPrint('[ApiService] Fetch claims error: $e');
     }
-    return [];
+    return null;
+  }
+
+  /// 수령 요청 목록 동기화 조회
+  Future<List<ClaimEntity>> fetchClaims() async {
+    return await fetchClaimsOrNull() ?? [];
   }
 
   /// 수령 요청 및 만남 약속 저장
