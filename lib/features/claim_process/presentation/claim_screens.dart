@@ -24,6 +24,13 @@ class _ClaimRequestScreenState extends ConsumerState<ClaimRequestScreen> {
   final _secretAnswerController = TextEditingController();
   bool _isLoading = false;
 
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    _secretAnswerController.dispose();
+    super.dispose();
+  }
+
   void _submitClaim() {
     if (_reasonController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -32,17 +39,21 @@ class _ClaimRequestScreenState extends ConsumerState<ClaimRequestScreen> {
       return;
     }
 
-    setState(() => _isLoading = true);
-
     final items = ref.read(itemsProvider);
-    final targetItem = items.firstWhere(
-      (element) => element.id == widget.itemId,
-      orElse: () => items.first,
-    );
+    final targetItem =
+        items.where((element) => element.id == widget.itemId).firstOrNull ?? items.firstOrNull;
+    if (targetItem == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('대상 물품 정보를 찾을 수 없습니다.')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
     final currentUser = ref.read(currentUserProvider);
 
     // 6자리 고유 수령 인증 코드 생성
-    final randomCode = (100000 + Random().nextInt(900000)).toString();
+    final randomCode = (100000 + Random.secure().nextInt(900000)).toString();
 
     final newClaim = ClaimEntity(
       id: 'claim-${DateTime.now().millisecondsSinceEpoch}',
@@ -90,7 +101,25 @@ class _ClaimRequestScreenState extends ConsumerState<ClaimRequestScreen> {
   @override
   Widget build(BuildContext context) {
     final items = ref.watch(itemsProvider);
-    final item = items.firstWhere((i) => i.id == widget.itemId, orElse: () => items.first);
+    final item = items.where((i) => i.id == widget.itemId).firstOrNull ?? items.firstOrNull;
+    if (item == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('수령 신청 및 소유권 확인')),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('대상 물품 정보를 불러올 수 없습니다.'),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () => context.go('/main'),
+                child: const Text('홈으로 돌아가기'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -466,6 +495,12 @@ class _ReturnVerifyScreenState extends ConsumerState<ReturnVerifyScreen> {
   final _codeController = TextEditingController();
   bool _isSuccess = false;
 
+  @override
+  void dispose() {
+    _codeController.dispose();
+    super.dispose();
+  }
+
   void _verifyCode(ClaimEntity claim) {
     if (_codeController.text.trim() == claim.returnCode) {
       setState(() => _isSuccess = true);
@@ -481,7 +516,25 @@ class _ReturnVerifyScreenState extends ConsumerState<ReturnVerifyScreen> {
   @override
   Widget build(BuildContext context) {
     final claims = ref.watch(claimsProvider);
-    final claim = claims.firstWhere((c) => c.id == widget.claimId, orElse: () => claims.first);
+    final claim = claims.where((c) => c.id == widget.claimId).firstOrNull;
+    if (claim == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('물품 반환 완료 인증')),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('수령 요청 정보를 찾을 수 없습니다.'),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () => context.go('/claims/status'),
+                child: const Text('수령 목록으로 돌아가기'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -522,7 +575,7 @@ class _ReturnVerifyScreenState extends ConsumerState<ReturnVerifyScreen> {
                     AppTextField(
                       controller: _codeController,
                       labelText: '인증 번호 6자리',
-                      hintText: '예: ${claim.returnCode ?? "000000"}',
+                      hintText: '수령자에게 전달받은 6자리 숫자 입력',
                       keyboardType: TextInputType.number,
                     ),
                     const SizedBox(height: 24),

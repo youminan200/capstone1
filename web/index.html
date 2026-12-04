@@ -48,8 +48,8 @@
     "operatingSystem": "Android, Web",
     "applicationCategory": "UtilitiesApplication",
     "url": "https://findy-1-nine.vercel.app/",
-    "downloadUrl": "https://findy-1-nine.vercel.app/Findy.apk?v=1.0.4",
-    "softwareVersion": "1.0.4",
+    "downloadUrl": "https://findy-1-nine.vercel.app/Findy.apk?v=1.0.12",
+    "softwareVersion": "1.0.12",
     "description": "AI 사진 분석과 카카오맵·구글맵 기반으로 전국 분실물·습득물과 무인 보관함을 1:1 안전 매칭해 주는 서비스입니다.",
     "offers": {
       "@type": "Offer",
@@ -116,22 +116,26 @@
   <script charset="UTF-8" src="https://t1.kakaocdn.net/mapjsapi/js/libs/services/1.1.5/services.js"></script>
   <script charset="UTF-8" src="https://t1.kakaocdn.net/mapjsapi/js/libs/clusterer/1.1.5/clusterer.js"></script>
   <style>
-    body {
-      background-color: #673AB7;
+    html, body {
       margin: 0;
       padding: 0;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      height: 100vh;
+      width: 100%;
+      height: 100%;
+      background-color: #F8F9FE;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       overflow: hidden;
     }
     #loading-indicator {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
       display: flex;
       flex-direction: column;
+      justify-content: center;
       align-items: center;
+      background: linear-gradient(135deg, #673AB7 0%, #5B21B6 100%);
       color: white;
+      transition: opacity 0.25s ease-out;
     }
     .spinner {
       width: 48px;
@@ -187,7 +191,11 @@
     window.addEventListener('flutter-first-frame', function () {
       var loader = document.getElementById('loading-indicator');
       if (loader) {
-        loader.remove();
+        loader.style.opacity = '0';
+        loader.style.pointerEvents = 'none';
+        setTimeout(function () {
+          if (loader && loader.parentNode) loader.remove();
+        }, 260);
       }
     });
 

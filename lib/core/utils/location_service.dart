@@ -599,21 +599,39 @@ class LocationService {
     return _getApproximateAddress(lat, lng);
   }
 
+  static Future<LocationData>? _inFlightLocation;
+
   /// 기기의 실제 GPS 현위치를 획득 (실패 시 IP 기반 실제 사용자 위치로 자동 감지)
-  static Future<LocationData> getCurrentLocation() async {
+  static Future<LocationData> getCurrentLocation() {
+    final existing = _inFlightLocation;
+    if (existing != null) return existing;
+
+    final future = _resolveCurrentLocation()
+        .timeout(const Duration(seconds: 7), onTimeout: () => defaultLocation)
+        .whenComplete(() {
+      _inFlightLocation = null;
+    });
+    _inFlightLocation = future;
+    return future;
+  }
+
+  static Future<LocationData> _resolveCurrentLocation() async {
     try {
-      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled()
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
       if (serviceEnabled) {
-        LocationPermission permission = await Geolocator.checkPermission();
+        LocationPermission permission = await Geolocator.checkPermission()
+            .timeout(const Duration(seconds: 2), onTimeout: () => LocationPermission.denied);
         if (permission == LocationPermission.denied) {
-          permission = await Geolocator.requestPermission();
+          permission = await Geolocator.requestPermission()
+              .timeout(const Duration(seconds: 3), onTimeout: () => LocationPermission.denied);
         }
 
         if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
           final Position position = await Geolocator.getCurrentPosition(
             locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              timeLimit: Duration(seconds: 5),
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 4),
             ),
           );
 
@@ -639,7 +657,8 @@ class LocationService {
     }
 
     try {
-      final lastPos = await Geolocator.getLastKnownPosition();
+      final lastPos = await Geolocator.getLastKnownPosition()
+          .timeout(const Duration(seconds: 2), onTimeout: () => null);
       if (lastPos != null) {
         return LocationData(
           latitude: lastPos.latitude,

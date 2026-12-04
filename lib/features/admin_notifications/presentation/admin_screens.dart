@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
+import 'package:findy_app/core/utils/web_notifier.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 
 /// 알림 내역 화면
@@ -18,6 +20,24 @@ class NotificationScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('알림 내역'),
         actions: [
+          if (kIsWeb)
+            IconButton(
+              tooltip: '웹 브라우저 실시간 알림 허용',
+              icon: const Icon(Icons.notifications_active_outlined, color: AppColors.primary),
+              onPressed: () async {
+                final perm = await WebNotifier.requestPermission();
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      perm == 'granted'
+                          ? '웹 실시간 알림이 켜졌습니다! 앱 요청 도착 시 팝업으로 알려드립니다.'
+                          : '브라우저 알림 권한 상태: $perm',
+                    ),
+                  ),
+                );
+              },
+            ),
           TextButton(
             onPressed: () {
               ref.read(notificationsProvider.notifier).state = notifs.map((n) {
@@ -91,14 +111,14 @@ class NotificationScreen extends ConsumerWidget {
 
 
 /// 관리자용 통계 대시보드 및 신고 처리 상세 화면
-class AdminDashboardScreen extends StatefulWidget {
+class AdminDashboardScreen extends ConsumerStatefulWidget {
   const AdminDashboardScreen({super.key});
 
   @override
-  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+  ConsumerState<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
-class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   // 모의 신고 목록
   final List<Map<String, dynamic>> _reports = [
     {
@@ -125,6 +145,40 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    if (!user.isAdmin) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('접근 제한')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_outline_rounded, size: 56, color: AppColors.error),
+                const SizedBox(height: 16),
+                const Text(
+                  '관리자 권한이 필요합니다',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  '일반 사용자 계정에서는 관리자 관제 화면에 접근할 수 없습니다.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: () => context.go('/main'),
+                  child: const Text('메인 화면으로 이동'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('관리자 관제 대시보드'),

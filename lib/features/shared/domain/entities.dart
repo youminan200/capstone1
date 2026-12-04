@@ -126,6 +126,9 @@ class LostFoundItemEntity {
   final String custodyLocation;
   final String? verificationQuestion;
   final String? lockerDepositCode;
+  final DateTime? boostedUntil;
+
+  bool get isBoosted => boostedUntil != null && boostedUntil!.isAfter(DateTime.now());
 
   const LostFoundItemEntity({
     required this.id,
@@ -146,6 +149,7 @@ class LostFoundItemEntity {
     this.custodyLocation = '',
     this.verificationQuestion,
     this.lockerDepositCode,
+    this.boostedUntil,
   });
 
   LostFoundItemEntity copyWith({
@@ -166,6 +170,7 @@ class LostFoundItemEntity {
     String? custodyLocation,
     String? verificationQuestion,
     String? lockerDepositCode,
+    DateTime? boostedUntil,
   }) {
     return LostFoundItemEntity(
       id: id,
@@ -186,6 +191,7 @@ class LostFoundItemEntity {
       custodyLocation: custodyLocation ?? this.custodyLocation,
       verificationQuestion: verificationQuestion ?? this.verificationQuestion,
       lockerDepositCode: lockerDepositCode ?? this.lockerDepositCode,
+      boostedUntil: boostedUntil ?? this.boostedUntil,
     );
   }
 
@@ -210,6 +216,7 @@ class LostFoundItemEntity {
       'custodyLocation': custodyLocation,
       'verificationQuestion': verificationQuestion ?? '',
       'lockerDepositCode': lockerDepositCode ?? '',
+      'boostedUntil': boostedUntil?.millisecondsSinceEpoch ?? 0,
     };
   }
 
@@ -221,6 +228,7 @@ class LostFoundItemEntity {
     final rawQuestion = map['verificationQuestion']?.toString().trim();
     final rawCode = map['lockerDepositCode']?.toString().trim();
     final ts = map['timestamp'];
+    final boostMs = (map['boostedUntil'] as num?)?.toInt() ?? 0;
     return LostFoundItemEntity(
       id: map['id']?.toString() ?? 'item-${DateTime.now().millisecondsSinceEpoch}',
       title: map['title']?.toString() ?? map['name']?.toString() ?? '물품',
@@ -241,6 +249,7 @@ class LostFoundItemEntity {
       custodyLocation: map['custodyLocation']?.toString() ?? '',
       verificationQuestion: (rawQuestion != null && rawQuestion.isNotEmpty) ? rawQuestion : null,
       lockerDepositCode: (rawCode != null && rawCode.isNotEmpty) ? rawCode : null,
+      boostedUntil: boostMs > 0 ? DateTime.fromMillisecondsSinceEpoch(boostMs) : null,
     );
   }
 

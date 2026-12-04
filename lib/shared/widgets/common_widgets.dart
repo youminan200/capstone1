@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 /// Base64 데이터 URI, 일반 네트워크 URL, 깨진 로컬 경로 등을 모두 자연스럽게 렌더링하는 실물 이미지 위젯
 class AppItemImage extends StatelessWidget {
+  static const int _maxDecodedCacheEntries = 40;
+  static final Map<String, Uint8List> _decodedCache = <String, Uint8List>{};
   final String? imageUrl;
   final String? category;
   final double? width;
@@ -69,13 +72,26 @@ class AppItemImage extends StatelessWidget {
     if (url.startsWith('data:image')) {
       try {
         final commaIdx = url.indexOf(',');
-        if (commaIdx != -1) {
-          final bytes = base64Decode(url.substring(commaIdx + 1));
+        if (commaIdx != -1 && commaIdx + 1 < url.length) {
+          final tailStart = (url.length - 16).clamp(commaIdx + 1, url.length);
+          final headEnd = (commaIdx + 25).clamp(commaIdx + 1, url.length);
+          final cacheKey =
+              '${url.length}:${url.hashCode}:${url.substring(commaIdx + 1, headEnd)}:${url.substring(tailStart)}';
+          var bytes = _decodedCache.remove(cacheKey);
+          if (bytes == null) {
+            bytes = base64Decode(url.substring(commaIdx + 1));
+            if (_decodedCache.length >= _maxDecodedCacheEntries) {
+              _decodedCache.remove(_decodedCache.keys.first);
+            }
+          }
+          _decodedCache[cacheKey] = bytes;
           return Image.memory(
             bytes,
             width: width,
             height: height,
             fit: fit,
+            gaplessPlayback: true,
+            cacheWidth: 420,
             errorBuilder: (_, _, _) => _buildPlaceholder(),
           );
         }
@@ -89,6 +105,8 @@ class AppItemImage extends StatelessWidget {
       width: width,
       height: height,
       fit: fit,
+      gaplessPlayback: true,
+      cacheWidth: 420,
       errorBuilder: (_, _, _) => _buildPlaceholder(),
     );
   }
@@ -121,6 +139,7 @@ class AppButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (isOutlined) {
       return SizedBox(
+        width: double.infinity,
         height: height,
         child: OutlinedButton(
           onPressed: isLoading ? null : onPressed,
@@ -134,6 +153,7 @@ class AppButton extends StatelessWidget {
     }
 
     return SizedBox(
+      width: double.infinity,
       height: height,
       child: ElevatedButton(
         onPressed: isLoading ? null : onPressed,

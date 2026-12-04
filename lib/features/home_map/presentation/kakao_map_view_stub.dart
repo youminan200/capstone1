@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -14,6 +15,9 @@ Widget buildKakaoMapView({
   bool interactive = true,
   String mapProvider = 'kakao',
   int initialZoom = 14,
+  double? radarRadiusMeters,
+  double? userLatitude,
+  double? userLongitude,
 }) {
   return _KakaoMapMobileView(
     latitude: latitude,
@@ -25,6 +29,9 @@ Widget buildKakaoMapView({
     interactive: interactive,
     mapProvider: mapProvider,
     initialZoom: initialZoom,
+    radarRadiusMeters: radarRadiusMeters,
+    userLatitude: userLatitude,
+    userLongitude: userLongitude,
   );
 }
 
@@ -38,6 +45,9 @@ class _KakaoMapMobileView extends StatefulWidget {
   final bool interactive;
   final String mapProvider;
   final int initialZoom;
+  final double? radarRadiusMeters;
+  final double? userLatitude;
+  final double? userLongitude;
 
   const _KakaoMapMobileView({
     required this.latitude,
@@ -49,6 +59,9 @@ class _KakaoMapMobileView extends StatefulWidget {
     this.interactive = true,
     this.mapProvider = 'kakao',
     this.initialZoom = 14,
+    this.radarRadiusMeters,
+    this.userLatitude,
+    this.userLongitude,
   });
 
   @override
@@ -58,10 +71,13 @@ class _KakaoMapMobileView extends StatefulWidget {
 class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
   late final WebViewController _controller;
   bool _isLoading = true;
+  Timer? _loadFallbackTimer;
+  String _lastMapSignature = '';
 
   @override
   void initState() {
     super.initState();
+    _lastMapSignature = _computeMapSignature();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0x00000000))
@@ -83,6 +99,13 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (String url) {
+            _loadFallbackTimer?.cancel();
+            if (mounted) {
+              setState(() => _isLoading = false);
+            }
+          },
+          onWebResourceError: (WebResourceError error) {
+            _loadFallbackTimer?.cancel();
             if (mounted) {
               setState(() => _isLoading = false);
             }
@@ -93,7 +116,21 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
     _loadMap();
   }
 
+  @override
+  void dispose() {
+    _loadFallbackTimer?.cancel();
+    super.dispose();
+  }
+
   void _loadMap() {
+    _lastMapSignature = _computeMapSignature();
+    _loadFallbackTimer?.cancel();
+    _loadFallbackTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted && _isLoading) {
+        setState(() => _isLoading = false);
+      }
+    });
+
     final markersJson = jsonEncode(
       widget.items
           .take(100)
@@ -113,7 +150,7 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
                     : '',
               })
           .toList(),
-    );
+    ).replaceAll('</', '<\\/');
 
     final lockersJson = jsonEncode(
       widget.lockers
@@ -130,7 +167,7 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
                 'color': locker.colorHex,
               })
           .toList(),
-    );
+    ).replaceAll('</', '<\\/');
     final initialProvider = widget.mapProvider == 'google' ? 'google' : 'kakao';
 
     final htmlContent = '''
@@ -183,6 +220,9 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
   <script>
     var lat = ${widget.latitude};
     var lng = ${widget.longitude};
+    var radarLat = ${widget.userLatitude ?? widget.latitude};
+    var radarLng = ${widget.userLongitude ?? widget.longitude};
+    var radarRadiusMeters = ${widget.radarRadiusMeters ?? 0};
     var initialZoom = ${widget.initialZoom};
     var markersData = $markersJson;
     var lockersData = $lockersJson;
@@ -208,12 +248,30 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
       { name: '제주도', lat: 33.4996, lng: 126.5312, r: 0.45 }
     ];
 
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeImgUrl(u) {
+      var str = String(u || '').trim();
+      if (!/^https?:\\/\\//i.test(str) && !/^data:image\\/(png|jpeg|jpg|webp);base64,/i.test(str)) {
+        return '';
+      }
+      return str.replace(/["'<>]/g, '');
+    }
+
     function buildMarkerCardHtml(item) {
       var isLost = item.type === 'lost';
       var bgColor = isLost ? '#E53935' : '#15803D';
       var shortBadge = isLost ? '분실' : '습득';
-      var imgHtml = item.img
-        ? '<img src="' + item.img + '" style="width:46px;height:46px;border-radius:50%;object-fit:cover;display:block;background:#f3f4f6;" onerror="this.style.display=\\'none\\';if(this.nextElementSibling)this.nextElementSibling.style.display=\\'flex\\';" />' +
+      var safeImg = escapeImgUrl(item.img);
+      var imgHtml = safeImg
+        ? '<img src="' + safeImg + '" style="width:46px;height:46px;border-radius:50%;object-fit:cover;display:block;background:#f3f4f6;" onerror="this.style.display=\\'none\\';if(this.nextElementSibling)this.nextElementSibling.style.display=\\'flex\\';" />' +
           '<div style="width:46px;height:46px;border-radius:50%;background:#f3f4f6;display:none;align-items:center;justify-content:center;font-size:20px;">📦</div>'
         : '<div style="width:46px;height:46px;border-radius:50%;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:20px;">📦</div>';
 
@@ -228,8 +286,8 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
     }
 
     function buildLockerIconHtml(locker) {
-      var color = locker.color || '#0284C7';
-      var emoji = locker.emoji || '🔐';
+      var color = /^#[0-9a-fA-F]{3,8}\$/.test(String(locker.color || '')) ? locker.color : '#0284C7';
+      var emoji = escapeHtml(locker.emoji || '🔐');
       return '<div style="display:inline-flex;flex-direction:column;align-items:center;cursor:pointer;">' +
         '<div style="width:38px;height:38px;border-radius:50%;background:' + color + ';border:2.5px solid #FFFFFF;box-shadow:0 4px 10px rgba(0,0,0,0.32);display:flex;align-items:center;justify-content:center;font-size:18px;">' +
           emoji +
@@ -238,9 +296,18 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
     }
 
     var mapInitialized = false;
+    var initRetries = 0;
     function initMap() {
       if (mapInitialized) return;
       if (!window.L) {
+        initRetries += 1;
+        if (initRetries > 40) {
+          var offlineEl = document.getElementById('map');
+          if (offlineEl) {
+            offlineEl.innerHTML = '<div style="display:flex;height:100%;align-items:center;justify-content:center;color:#475569;font-size:13px;font-weight:700;">네트워크 연결을 확인하면 지도가 표시됩니다.</div>';
+          }
+          return;
+        }
         setTimeout(initMap, 80);
         return;
       }
@@ -250,8 +317,11 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
 
       var map = L.map('map', { center: [lat, lng], zoom: initialZoom, zoomControl: false });
       window._findyMap = map;
+      var osmFallbackAdded = false;
       var googleKrLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ko&gl=KR', { maxZoom: 20 }).addTo(map);
       googleKrLayer.on('tileerror', function () {
+        if (osmFallbackAdded) return;
+        osmFallbackAdded = true;
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
       });
       L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -262,7 +332,17 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
         iconSize: [130, 32],
         iconAnchor: [65, 16]
       });
-      L.marker([lat, lng], { icon: userIcon, zIndexOffset: 2000 }).addTo(map);
+      L.marker([radarLat, radarLng], { icon: userIcon, zIndexOffset: 2000 }).addTo(map);
+      if (radarRadiusMeters > 0) {
+        L.circle([radarLat, radarLng], {
+          radius: radarRadiusMeters,
+          color: '#673AB7',
+          weight: 2,
+          dashArray: '6, 6',
+          fillColor: '#7C4DFF',
+          fillOpacity: 0.14
+        }).addTo(map).bindTooltip('🎯 GPS 반경 ' + Math.round(radarRadiusMeters) + 'm 탐색 구역');
+      }
 
       var detailLayer = L.layerGroup().addTo(map);
       var overviewLayer = L.layerGroup().addTo(map);
@@ -348,15 +428,23 @@ class _KakaoMapMobileViewState extends State<_KakaoMapMobileView> {
     return '${list.length}:${list.first.id}:${list.last.id}';
   }
 
+  String _itemsSignature(List<LostFoundItemEntity> list) {
+    if (list.isEmpty) return '';
+    return '${list.length}:${list.take(40).map((e) => '${e.id}:${e.status.name}:${e.custodyLocation}').join('|')}';
+  }
+
+  String _computeMapSignature() {
+    return '${widget.latitude.toStringAsFixed(4)},${widget.longitude.toStringAsFixed(4)},'
+        '${widget.mapProvider},${widget.initialZoom},'
+        '${widget.radarRadiusMeters ?? 0},${(widget.userLatitude ?? 0).toStringAsFixed(4)},${(widget.userLongitude ?? 0).toStringAsFixed(4)},'
+        '${_itemsSignature(widget.items)},${_lockersSignature(widget.lockers)}';
+  }
+
   @override
   void didUpdateWidget(covariant _KakaoMapMobileView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.latitude != widget.latitude ||
-        oldWidget.longitude != widget.longitude ||
-        oldWidget.items != widget.items ||
-        _lockersSignature(oldWidget.lockers) != _lockersSignature(widget.lockers) ||
-        oldWidget.mapProvider != widget.mapProvider ||
-        oldWidget.initialZoom != widget.initialZoom) {
+    final nextSig = _computeMapSignature();
+    if (nextSig != _lastMapSignature) {
       _loadMap();
     }
   }

@@ -11,9 +11,29 @@ if not exist "android\key.properties" (
     exit /b 1
 )
 
-echo [1/6] Cleaning stale Gradle daemons and locks...
-taskkill /F /IM java.exe >nul 2>&1
+echo [1/6] Stopping Gradle daemon and verifying caches...
+if exist "android\gradlew.bat" call "android\gradlew.bat" --stop >nul 2>&1
 rmdir /S /Q "android\.gradle" >nul 2>&1
+set "CORRUPT_8143="
+if exist "%USERPROFILE%\.gradle\caches\8.14.3\kotlin-dsl\scripts" (
+    for /d %%D in ("%USERPROFILE%\.gradle\caches\8.14.3\kotlin-dsl\scripts\*") do (
+        if not exist "%%D\metadata.bin" set "CORRUPT_8143=1"
+    )
+)
+if exist "%USERPROFILE%\.gradle\caches\8.14.3\groovy-dsl" (
+    for /d %%D in ("%USERPROFILE%\.gradle\caches\8.14.3\groovy-dsl\*") do (
+        if not exist "%%D\metadata.bin" set "CORRUPT_8143=1"
+    )
+)
+if exist "%USERPROFILE%\.gradle\caches\8.14.3\transforms" (
+    for /d %%D in ("%USERPROFILE%\.gradle\caches\8.14.3\transforms\*") do (
+        if not exist "%%D\metadata.bin" set "CORRUPT_8143=1"
+    )
+)
+if defined CORRUPT_8143 (
+    echo [INFO] Corrupted Gradle 8.14.3 cache detected. Rebuilding clean cache...
+    rmdir /S /Q "%USERPROFILE%\.gradle\caches\8.14.3" >nul 2>&1
+)
 
 set FLUTTER_ROOT=E:\flutter
 
@@ -26,7 +46,7 @@ if errorlevel 1 (
 )
 
 echo [2/6] Building signed Android APK (release)...
-"E:\flutter\bin\cache\dart-sdk\bin\dart.exe" --packages="E:\flutter\packages\flutter_tools\.dart_tool\package_config.json" "E:\flutter\bin\cache\flutter_tools.snapshot" build apk --release
+"E:\flutter\bin\cache\dart-sdk\bin\dart.exe" --packages="E:\flutter\packages\flutter_tools\.dart_tool\package_config.json" "E:\flutter\bin\cache\flutter_tools.snapshot" build apk --release --obfuscate --split-debug-info=build/app/outputs/symbols
 if errorlevel 1 (
     echo [ERROR] APK build failed.
     pause
@@ -50,6 +70,7 @@ copy /Y "web\vercel.json" "build\web\" >nul
 copy /Y "web\package.json" "build\web\" >nul
 copy /Y "web\privacy.html" "build\web\" >nul
 copy /Y "web\download.html" "build\web\" >nul
+copy /Y "web\qr.html" "build\web\" >nul
 copy /Y "web\robots.txt" "build\web\" >nul
 copy /Y "web\sitemap.xml" "build\web\" >nul
 xcopy /E /I /Y "web\api" "build\web\api\" >nul

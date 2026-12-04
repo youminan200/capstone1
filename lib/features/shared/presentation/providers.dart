@@ -538,6 +538,7 @@ final List<LostFoundItemEntity> _initialItems = [
 /// 물품 상태 관리 StateNotifier
 class ItemsNotifier extends StateNotifier<List<LostFoundItemEntity>> {
   static const _cacheKey = 'findy_items_v1';
+  bool _isLoadingDb = false;
 
   ItemsNotifier() : super(_initialItems) {
     _hydrateFromCache();
@@ -575,6 +576,8 @@ class ItemsNotifier extends StateNotifier<List<LostFoundItemEntity>> {
   }
 
   Future<void> loadFromDb() async {
+    if (_isLoadingDb) return;
+    _isLoadingDb = true;
     try {
       final dbItems = await ApiService.instance.fetchItems();
       if (dbItems.isNotEmpty) {
@@ -585,7 +588,10 @@ class ItemsNotifier extends StateNotifier<List<LostFoundItemEntity>> {
         ];
         _saveCache();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isLoadingDb = false;
+    }
   }
 
   void addItem(LostFoundItemEntity item) {
@@ -626,7 +632,62 @@ class ItemsNotifier extends StateNotifier<List<LostFoundItemEntity>> {
     }).toList();
     _saveCache();
   }
+
+  void updateItemDetails({
+    required String id,
+    required String title,
+    required String description,
+    required String category,
+    required String locationName,
+  }) {
+    state = state.map((item) {
+      if (item.id == id) {
+        final updated = item.copyWith(
+          title: title,
+          description: description,
+          category: category,
+          locationName: locationName,
+        );
+        ApiService.instance.createItem(updated);
+        return updated;
+      }
+      return item;
+    }).toList();
+    _saveCache();
+  }
+
+  Future<bool> deleteItem(String id) async {
+    state = state.where((item) => item.id != id).toList();
+    _saveCache();
+    return ApiService.instance.deleteItem(id);
+  }
+
+  Future<void> boostItem(String id) async {
+    final fallbackUntil = DateTime.now().add(const Duration(hours: 24));
+    final remoteMs = await ApiService.instance.boostItem(id);
+    final until = remoteMs != null
+        ? DateTime.fromMillisecondsSinceEpoch(remoteMs)
+        : fallbackUntil;
+    state = state.map((item) {
+      if (item.id == id) {
+        final updated = item.copyWith(boostedUntil: until);
+        return updated;
+      }
+      return item;
+    }).toList();
+    // Boosted items float to top
+    state.sort((a, b) {
+      final aB = a.isBoosted ? 1 : 0;
+      final bB = b.isBoosted ? 1 : 0;
+      if (aB != bB) return bB - aB;
+      return b.date.compareTo(a.date);
+    });
+    _saveCache();
+  }
 }
+
+/// 사용자가 차단한 악성 유저 ID 목록
+final blockedUserIdsProvider = StateProvider<Set<String>>((ref) => <String>{});
 
 final itemsProvider = StateNotifierProvider<ItemsNotifier, List<LostFoundItemEntity>>((ref) {
   return ItemsNotifier();
@@ -652,7 +713,6 @@ class RegisteredUsersNotifier extends StateNotifier<List<RegisteredAccount>> {
               id: 'user-demo-1',
               email: 'user@findy.kr',
               name: '민경훈',
-              phoneNumber: '010-1234-5678',
               trustScore: 98,
               isAdmin: false,
             ),
@@ -703,6 +763,7 @@ final claimsProvider = StateNotifierProvider<ClaimsNotifier, List<ClaimEntity>>(
 
 class ClaimsNotifier extends StateNotifier<List<ClaimEntity>> {
   static const _cacheKey = 'findy_claims_v1';
+  bool _isLoadingDb = false;
   static final List<ClaimEntity> _seedClaims = [
     ClaimEntity(
       id: 'claim-1',
@@ -765,17 +826,27 @@ class ClaimsNotifier extends StateNotifier<List<ClaimEntity>> {
   }
 
   Future<void> loadFromDb() async {
+    if (_isLoadingDb) return;
+    _isLoadingDb = true;
     try {
       final remote = await ApiService.instance.fetchClaims();
       if (remote.isNotEmpty) {
-        final remoteIds = remote.map((c) => c.id).toSet();
-        state = [
-          ...remote,
-          ...state.where((c) => !remoteIds.contains(c.id)),
-        ];
-        _saveCache();
+        mergeRemoteClaims(remote);
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isLoadingDb = false;
+    }
+  }
+
+  void mergeRemoteClaims(List<ClaimEntity> remote) {
+    if (remote.isEmpty) return;
+    final remoteIds = remote.map((c) => c.id).toSet();
+    state = [
+      ...remote,
+      ...state.where((c) => !remoteIds.contains(c.id)),
+    ];
+    _saveCache();
   }
 
   void addClaim(ClaimEntity claim) {
@@ -816,11 +887,17 @@ class ClaimsNotifier extends StateNotifier<List<ClaimEntity>> {
     }).toList();
     _saveCache();
   }
+
+  void clearLocalSession() {
+    state = [];
+    LocalCache.clearSensitive();
+  }
 }
 
 /// 1:1 안심채팅 메시지 관리 StateNotifier (로컬 캐시 + 서버 실시간 동기화)
 class ChatMessagesNotifier extends StateNotifier<List<ChatMessageEntity>> {
   final String roomId;
+  bool _isRefreshing = false;
 
   ChatMessagesNotifier(this.roomId) : super([]) {
     _hydrateFromCache();
@@ -850,6 +927,8 @@ class ChatMessagesNotifier extends StateNotifier<List<ChatMessageEntity>> {
   }
 
   Future<void> refresh() async {
+    if (_isRefreshing) return;
+    _isRefreshing = true;
     try {
       final remote = await ApiService.instance.fetchChatMessages(roomId);
       if (remote.isNotEmpty) {
@@ -861,7 +940,10 @@ class ChatMessagesNotifier extends StateNotifier<List<ChatMessageEntity>> {
         state = merged;
         _saveCache();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isRefreshing = false;
+    }
   }
 
   Future<void> sendMessage(ChatMessageEntity message) async {

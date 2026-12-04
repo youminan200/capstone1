@@ -1,10 +1,16 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:findy_app/core/network/api_service.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/core/utils/app_update_checker.dart';
 import 'package:findy_app/core/utils/external_map_launcher.dart';
+import 'package:findy_app/core/utils/photo_matcher.dart';
+import 'package:findy_app/core/utils/web_notifier.dart';
+import 'package:findy_app/shared/widgets/ad_banner_widget.dart';
 import 'package:findy_app/core/utils/location_service.dart';
 import 'package:findy_app/core/utils/locker_locations.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
@@ -14,22 +20,143 @@ import 'package:findy_app/shared/widgets/feedback_dialog.dart';
 import 'package:findy_app/shared/widgets/v2_feature_widgets.dart';
 import 'package:findy_app/features/home_map/presentation/kakao_map_view.dart';
 
-/// 메인 바텀 네비게이션 래퍼 쉘
-class MainNavigationShell extends StatefulWidget {
+/// 메인 바텀 네비게이션 래퍼 쉘 (앱 -> 웹앱 실시간 알림 폴링 포함)
+class MainNavigationShell extends ConsumerStatefulWidget {
   final Widget child;
   const MainNavigationShell({super.key, required this.child});
 
   @override
-  State<MainNavigationShell> createState() => _MainNavigationShellState();
+  ConsumerState<MainNavigationShell> createState() => _MainNavigationShellState();
 }
 
-class _MainNavigationShellState extends State<MainNavigationShell> {
+class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
+  Timer? _inboxPollTimer;
+  bool _isPollingInbox = false;
+  bool _seededInbox = false;
+  final Set<String> _seenClaimIds = <String>{};
+  final Map<String, ClaimStatus> _seenClaimStatuses = <String, ClaimStatus>{};
+  final Set<String> _seenChatIds = <String>{};
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppUpdateChecker.checkOnce(context);
+      if (mounted) {
+        AppUpdateChecker.checkOnce(context);
+        _pollIncomingRequests();
+      }
     });
+    _inboxPollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _pollIncomingRequests();
+    });
+  }
+
+  @override
+  void dispose() {
+    _inboxPollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _pollIncomingRequests() async {
+    if (!mounted || _isPollingInbox || !ApiService.instance.hasSession) return;
+    _isPollingInbox = true;
+    try {
+      final snapshot = await ApiService.instance.fetchInboxSnapshot();
+      if (snapshot == null || !mounted) return;
+
+      final currentUser = ref.read(currentUserProvider);
+      ref.read(claimsProvider.notifier).mergeRemoteClaims(snapshot.claims);
+
+      if (!_seededInbox) {
+        _seededInbox = true;
+        for (final c in snapshot.claims) {
+          _seenClaimIds.add(c.id);
+          _seenClaimStatuses[c.id] = c.status;
+        }
+        for (final m in snapshot.incomingChats) {
+          _seenChatIds.add(m.id);
+        }
+        return;
+      }
+
+      final newAlerts = <AppNotificationEntity>[];
+
+      for (final c in snapshot.claims) {
+        if (!_seenClaimIds.contains(c.id)) {
+          _seenClaimIds.add(c.id);
+          _seenClaimStatuses[c.id] = c.status;
+          if (c.keeperId == currentUser.id || c.requesterId != currentUser.id) {
+            newAlerts.add(
+              AppNotificationEntity(
+                id: 'notif-claim-${c.id}',
+                title: '📩 새 수령 요청 도착!',
+                message: '${c.requesterName}님이 "${c.itemTitle}" 수령을 요청했습니다.',
+                createdAt: DateTime.now(),
+                targetRoute: '/claims/status',
+              ),
+            );
+          }
+        } else if (_seenClaimStatuses[c.id] != c.status) {
+          _seenClaimStatuses[c.id] = c.status;
+          newAlerts.add(
+            AppNotificationEntity(
+              id: 'notif-status-${c.id}-${c.status.name}',
+              title: '🔔 수령 요청 상태 변경',
+              message: '"${c.itemTitle}" 요청이 [${c.status.label}] 상태로 변경되었습니다.',
+              createdAt: DateTime.now(),
+              targetRoute: '/claims/status',
+            ),
+          );
+        }
+      }
+
+      for (final m in snapshot.incomingChats) {
+        if (!_seenChatIds.contains(m.id)) {
+          _seenChatIds.add(m.id);
+          if (m.senderId != currentUser.id) {
+            newAlerts.add(
+              AppNotificationEntity(
+                id: 'notif-chat-${m.id}',
+                title: '💬 ${m.senderName}님의 새 안심채팅 메시지',
+                message: m.text,
+                createdAt: DateTime.now(),
+                targetRoute: '/claims/status',
+              ),
+            );
+          }
+        }
+      }
+
+      if (newAlerts.isNotEmpty && mounted) {
+        final existingNotifs = ref.read(notificationsProvider);
+        ref.read(notificationsProvider.notifier).state = [...newAlerts, ...existingNotifs];
+
+        final latest = newAlerts.first;
+        WebNotifier.show(
+          title: latest.title,
+          body: latest.message,
+          tag: latest.id,
+        );
+
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.primary,
+            duration: const Duration(seconds: 4),
+            content: Text('${latest.title}\n${latest.message}', maxLines: 2, overflow: TextOverflow.ellipsis),
+            action: SnackBarAction(
+              label: '바로 확인',
+              textColor: Colors.amberAccent,
+              onPressed: () {
+                if (mounted) context.go('/claims/status');
+              },
+            ),
+          ),
+        );
+      }
+    } finally {
+      _isPollingInbox = false;
+    }
   }
 
   int _calculateSelectedIndex(BuildContext context) {
@@ -100,7 +227,8 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    final items = ref.watch(itemsProvider);
+    final blockedUsers = ref.watch(blockedUserIdsProvider);
+    final items = ref.watch(itemsProvider).where((i) => !blockedUsers.contains(i.userId)).toList();
     final notifs = ref.watch(notificationsProvider);
     final unreadNotifs = notifs.where((n) => !n.isRead).length;
 
@@ -188,10 +316,15 @@ class DashboardScreen extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '안녕하세요, ${user.name}님!',
-                          style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                        Expanded(
+                          child: Text(
+                            '안녕하세요, ${user.name}님!',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
@@ -229,66 +362,272 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ),
 
+              const SizedBox(height: 14),
+
+              if (kIsWeb) const _WebPushOptInBanner(),
+
               // 내 실시간 자동 감지 위치 카드
               Consumer(
                 builder: (context, ref, _) {
                   final locAsync = ref.watch(currentLocationProvider);
                   final currentLoc = locAsync.value ?? LocationService.defaultLocation;
-                  return InkWell(
-                    onTap: () => context.go('/main/map'),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
+                  final nearby200 = items.where((item) {
+                    final d = LocationService.getDistanceBetween(
+                      currentLoc.latitude,
+                      currentLoc.longitude,
+                      item.latitude,
+                      item.longitude,
+                    );
+                    return d <= 200.0;
+                  }).toList()
+                    ..sort((a, b) {
+                      final da = LocationService.getDistanceBetween(
+                        currentLoc.latitude,
+                        currentLoc.longitude,
+                        a.latitude,
+                        a.longitude,
+                      );
+                      final db = LocationService.getDistanceBetween(
+                        currentLoc.latitude,
+                        currentLoc.longitude,
+                        b.latitude,
+                        b.longitude,
+                      );
+                      return da.compareTo(db);
+                    });
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        onTap: () => context.go('/main/map'),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFF673AB7).withValues(alpha: 0.2)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.04),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFF673AB7).withValues(alpha: 0.2)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF673AB7).withValues(alpha: 0.1),
-                              shape: BoxShape.circle,
-                            ),
-                            child: locAsync.isLoading
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
-                                  )
-                                : const Icon(Icons.my_location, size: 16, color: AppColors.primary),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  '자동 감지된 내 실시간 위치',
-                                  style: TextStyle(fontSize: 10, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF673AB7).withValues(alpha: 0.1),
+                                  shape: BoxShape.circle,
                                 ),
-                                Text(
-                                  currentLoc.addressName,
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                child: locAsync.isLoading
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+                                      )
+                                    : const Icon(Icons.my_location, size: 16, color: AppColors.primary),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      '자동 감지된 내 실시간 위치',
+                                      style: TextStyle(fontSize: 10, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+                                    ),
+                                    Text(
+                                      currentLoc.addressName,
+                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'GPS 재측정',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.refresh_rounded, size: 18, color: AppColors.primary),
+                                onPressed: () => ref.read(currentLocationProvider.notifier).refreshLocation(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.primary.withValues(alpha: 0.28)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.radar_rounded, size: 18, color: AppColors.primary),
+                                const SizedBox(width: 6),
+                                const Expanded(
+                                  child: Text(
+                                    '📡 내 GPS 반경 200m 이내 물건',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: nearby200.isEmpty ? const Color(0xFFF1F5F9) : AppColors.primaryContainer,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '${nearby200.length}건',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: nearby200.isEmpty ? AppColors.textSecondary : AppColors.primary,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
-                          const Icon(Icons.arrow_forward_ios, size: 12, color: AppColors.textHint),
-                        ],
+                            const SizedBox(height: 8),
+                            if (nearby200.isEmpty)
+                              const Text(
+                                '현재 GPS 반경 200m 이내에 등록된 물품이 없습니다. 지도 레이더나 실물 사진 검색으로 주변을 탐색해 보세요.',
+                                style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
+                              )
+                            else
+                              SizedBox(
+                                height: 112,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: nearby200.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                                  itemBuilder: (context, idx) {
+                                    final item = nearby200[idx];
+                                    final distMeters = LocationService.getDistanceBetween(
+                                      currentLoc.latitude,
+                                      currentLoc.longitude,
+                                      item.latitude,
+                                      item.longitude,
+                                    ).round();
+                                    final isReal = PhotoMatcher.isUserRealPhoto(item.imageUrl);
+                                    return InkWell(
+                                      onTap: () => context.push('/item/detail/${item.id}'),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Container(
+                                        width: 210,
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF8FAFC),
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            ClipRRect(
+                                              borderRadius: BorderRadius.circular(8),
+                                              child: AppItemImage(
+                                                imageUrl: item.imageUrl,
+                                                category: item.category,
+                                                width: 64,
+                                                height: 84,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                children: [
+                                                  Wrap(
+                                                    spacing: 4,
+                                                    children: [
+                                                      Container(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                        decoration: BoxDecoration(
+                                                          color: AppColors.primary,
+                                                          borderRadius: BorderRadius.circular(6),
+                                                        ),
+                                                        child: Text(
+                                                          '${distMeters}m',
+                                                          style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold),
+                                                        ),
+                                                      ),
+                                                      if (isReal)
+                                                        Container(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                                          decoration: BoxDecoration(
+                                                            color: const Color(0xFFDCFCE7),
+                                                            borderRadius: BorderRadius.circular(6),
+                                                          ),
+                                                          child: const Text(
+                                                            '실물',
+                                                            style: TextStyle(fontSize: 9.5, color: Color(0xFF166534), fontWeight: FontWeight.bold),
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 5),
+                                                  Text(
+                                                    item.title,
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    ),
+                                    onPressed: () => context.go('/main/map'),
+                                    icon: const Icon(Icons.track_changes_rounded, size: 15),
+                                    label: const Text('지도 200m 레이더', style: TextStyle(fontSize: 12)),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    ),
+                                    onPressed: () => context.push('/search'),
+                                    icon: const Icon(Icons.image_search_rounded, size: 15),
+                                    label: const Text('실물 사진 찾기', style: TextStyle(fontSize: 12)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   );
                 },
               ),
@@ -296,55 +635,63 @@ class DashboardScreen extends ConsumerWidget {
               const SizedBox(height: 16),
 
               // 빠른 바로가기 그리드 (4대 기능 + v2.0 통합)
-              Row(
-                children: [
-                  Expanded(
-                    child: _QuickActionCard(
-                      title: '내 주변 지도',
-                      subtitle: '카카오맵 발견사진 마커',
-                      icon: Icons.location_on,
-                      color: const Color(0xFF673AB7),
-                      onTap: () => context.go('/main/map'),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _QuickActionCard(
+                        title: '내 주변 지도',
+                        subtitle: '카카오맵 발견사진 마커',
+                        icon: Icons.location_on,
+                        color: const Color(0xFF673AB7),
+                        onTap: () => context.go('/main/map'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _QuickActionCard(
-                      title: 'AI 추천 매칭',
-                      subtitle: '유사도 95% 이상 발견',
-                      icon: Icons.auto_fix_high,
-                      color: const Color(0xFF9C27B0),
-                      onTap: () => context.push('/matching/item-dj-2'),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _QuickActionCard(
+                        title: 'AI 추천 매칭',
+                        subtitle: '유사도 95% 이상 발견',
+                        icon: Icons.auto_fix_high,
+                        color: const Color(0xFF9C27B0),
+                        onTap: () => context.push('/matching/item-dj-2'),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _QuickActionCard(
-                      title: '경찰청 LOST112 연동',
-                      subtitle: '전국 경찰서·지하철 유실물',
-                      icon: Icons.local_police_outlined,
-                      color: const Color(0xFF0284C7),
-                      onTap: () => showLost112SyncSheet(context, ref),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _QuickActionCard(
+                        title: '경찰청 LOST112',
+                        subtitle: '전국 경찰서·지하철 유실물',
+                        icon: Icons.local_police_outlined,
+                        color: const Color(0xFF0284C7),
+                        onTap: () => showLost112SyncSheet(context, ref),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _QuickActionCard(
-                      title: '스마트 QR태그·리워드',
-                      subtitle: '분실방지 스티커 & 포인트',
-                      icon: Icons.qr_code_2_rounded,
-                      color: const Color(0xFF15803D),
-                      onTap: () => context.go('/profile/edit'),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _QuickActionCard(
+                        title: '스마트 QR·리워드',
+                        subtitle: '분실방지 스티커 & 포인트',
+                        icon: Icons.qr_code_2_rounded,
+                        color: const Color(0xFF15803D),
+                        onTap: () => context.go('/profile/edit'),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
 
-              const SizedBox(height: 28),
+              const SizedBox(height: 18),
+              const FindyAdBanner(placement: 'dashboard'),
+              const SizedBox(height: 22),
 
               // 실시간 최근 분실·습득물 피드 헤더
               Row(
@@ -418,9 +765,19 @@ class _QuickActionCard extends StatelessWidget {
               child: Icon(icon, color: color, size: 20),
             ),
             const SizedBox(height: 12),
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
             const SizedBox(height: 2),
-            Text(subtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            ),
           ],
         ),
       ),
@@ -466,13 +823,30 @@ class _ItemFeedCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        item.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              item.type == ItemType.lost ? AppBadge.lost() : AppBadge.found(),
+                              AppBadge.status(item.status.label),
+                              if (item.isBoosted)
+                                const AppBadge(
+                                  label: '⚡ 부스트',
+                                  backgroundColor: Color(0xFFFEF3C7),
+                                  textColor: Color(0xFFB45309),
+                                ),
+                            ],
+                          ),
+                        ),
                         const SizedBox(width: 6),
-                        AppBadge.status(item.status.label),
-                        const Spacer(),
                         Text(
                           dateFormat.format(item.date),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11, color: AppColors.textHint),
                         ),
                       ],
@@ -559,6 +933,7 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
   int _mapInitialZoom = 14;
   String _selectedProvinceCode = 'ALL';
   bool? _searchPanelExpandedOverride;
+  bool _onlyWithin200m = false;
 
   Widget _buildMapPill({
     required String label,
@@ -707,7 +1082,9 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
       }
     });
 
-    final items = ref.watch(itemsProvider);
+    final rawItems = ref.watch(itemsProvider);
+    final blockedUsers = ref.watch(blockedUserIdsProvider);
+    final items = rawItems.where((i) => !blockedUsers.contains(i.userId)).toList();
     final filteredItems = _selectedFilter == null ? items : items.where((i) => i.type == _selectedFilter).toList();
     final currentLocationAsync = ref.watch(currentLocationProvider);
     final myLocation = currentLocationAsync.value ?? LocationService.defaultLocation;
@@ -725,20 +1102,30 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
         return distA.compareTo(distB);
       });
 
+    final visibleMapItems = _onlyWithin200m
+        ? sortedFilteredItems.where((item) {
+            final d = LocationService.getDistanceBetween(
+              myLocation.latitude,
+              myLocation.longitude,
+              item.latitude,
+              item.longitude,
+            );
+            return d <= 200.0;
+          }).toList()
+        : sortedFilteredItems;
+
     // 방금 등록한 물건이 있으면 그 물건을 최우선으로 포커싱하고, 없으면 선택된 물건 또는 가장 가까운 분실물 표시
     final activeItem = _focusedItem ??
         newlyRegisteredItem ??
-        sortedFilteredItems.where((i) => i.type == ItemType.lost).firstOrNull ??
-        sortedFilteredItems.firstOrNull;
+        visibleMapItems.where((i) => i.type == ItemType.lost).firstOrNull ??
+        visibleMapItems.firstOrNull;
 
     final mapCenterLat = _focusedLocker?.latitude ??
         _focusedItem?.latitude ??
-        newlyRegisteredItem?.latitude ??
-        myLocation.latitude;
+        (_onlyWithin200m ? myLocation.latitude : newlyRegisteredItem?.latitude ?? myLocation.latitude);
     final mapCenterLng = _focusedLocker?.longitude ??
         _focusedItem?.longitude ??
-        newlyRegisteredItem?.longitude ??
-        myLocation.longitude;
+        (_onlyWithin200m ? myLocation.longitude : newlyRegisteredItem?.longitude ?? myLocation.longitude);
     final areaLockers = StorageLockerData.getLockersForArea(
       mapCenterLat,
       mapCenterLng,
@@ -861,6 +1248,40 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                 ),
                                 const Icon(Icons.keyboard_arrow_down, size: 17, color: AppColors.textSecondary),
                               ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Material(
+                      color: _onlyWithin200m ? AppColors.primary : Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      elevation: 1,
+                      child: InkWell(
+                        onTap: () {
+                          setState(() {
+                            _onlyWithin200m = !_onlyWithin200m;
+                            _focusedItem = null;
+                            _focusedLocker = null;
+                            _mapInitialZoom = _onlyWithin200m ? 17 : 14;
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _onlyWithin200m ? AppColors.primary : const Color(0xFFDDD6FE),
+                            ),
+                          ),
+                          child: Text(
+                            '🎯 200m',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: _onlyWithin200m ? Colors.white : AppColors.primary,
                             ),
                           ),
                         ),
@@ -1145,6 +1566,20 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
                                 ),
                                 const SizedBox(width: 6),
                                 _buildMapPill(
+                                  label: '🎯 반경 200m',
+                                  selected: _onlyWithin200m,
+                                  selectedBg: AppColors.primary,
+                                  onTap: () {
+                                    setState(() {
+                                      _onlyWithin200m = !_onlyWithin200m;
+                                      _focusedItem = null;
+                                      _focusedLocker = null;
+                                      _mapInitialZoom = _onlyWithin200m ? 17 : 14;
+                                    });
+                                  },
+                                ),
+                                const SizedBox(width: 6),
+                                _buildMapPill(
                                   label: '🔐 보관함 (${areaLockers.length})',
                                   selected: _showLockers,
                                   selectedBg: const Color(0xFF0284C7),
@@ -1180,15 +1615,72 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
             ),
           ),
 
+          // GPS 반경 200m 이내 물품 전용 UI 스트립
+          if (_onlyWithin200m)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              color: const Color(0xFFF5F3FF),
+              child: visibleMapItems.isEmpty
+                  ? const Text(
+                      '📡 내 GPS 반경 200m 이내 등록 물품 0건 (지도에 보라색 200m 구역이 표시됩니다)',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.primary),
+                    )
+                  : SizedBox(
+                      height: 36,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: visibleMapItems.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 6),
+                        itemBuilder: (context, idx) {
+                          final item = visibleMapItems[idx];
+                          final distM = LocationService.getDistanceBetween(
+                            myLocation.latitude,
+                            myLocation.longitude,
+                            item.latitude,
+                            item.longitude,
+                          ).round();
+                          return ActionChip(
+                            avatar: ClipOval(
+                              child: AppItemImage(
+                                imageUrl: item.imageUrl,
+                                category: item.category,
+                                width: 22,
+                                height: 22,
+                              ),
+                            ),
+                            label: Text(
+                              '${distM}m · ${item.title}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                            ),
+                            backgroundColor: Colors.white,
+                            onPressed: () {
+                              setState(() {
+                                _focusedItem = item;
+                                _focusedLocker = null;
+                                _isPreviewCardDismissed = false;
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+            ),
+
           // 실제 Google/Kakao Maps 타일 뷰 (남은 화면 영역 전체 차지, UI와 겹치지 않음)
           Expanded(
             child: KakaoMapView(
               latitude: mapCenterLat,
               longitude: mapCenterLng,
-              items: sortedFilteredItems,
+              items: visibleMapItems,
               lockers: _showLockers ? areaLockers : const [],
               mapProvider: _mapProvider,
-              initialZoom: _mapInitialZoom,
+              initialZoom: _onlyWithin200m ? 17 : _mapInitialZoom,
+              radarRadiusMeters: _onlyWithin200m ? 200.0 : null,
+              userLatitude: myLocation.latitude,
+              userLongitude: myLocation.longitude,
               interactive: _openModalCount == 0,
               onMarkerTap: (itemId) {
                 if (_openModalCount > 0) return;
@@ -2685,5 +3177,80 @@ class _MapExploreScreenState extends ConsumerState<MapExploreScreen> {
         },
       );
     });
+  }
+}
+
+/// 웹앱 접속 시 Android 앱에서 오는 수령 요청/채팅을 브라우저 OS 알림으로 즉시 받기 위한 원클릭 허용 배너
+class _WebPushOptInBanner extends StatefulWidget {
+  const _WebPushOptInBanner();
+
+  @override
+  State<_WebPushOptInBanner> createState() => _WebPushOptInBannerState();
+}
+
+class _WebPushOptInBannerState extends State<_WebPushOptInBanner> {
+  String _permission = 'checking';
+
+  @override
+  void initState() {
+    super.initState();
+    WebNotifier.getPermission().then((perm) {
+      if (mounted) {
+        setState(() => _permission = perm);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_permission != 'default') {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFCD34D)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.notifications_active_rounded, color: Color(0xFFB45309), size: 20),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              '앱에서 수령 요청이나 채팅이 오면 웹앱에서도 실시간 알림 팝업으로 받아보세요.',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF78350F)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFB45309),
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            ),
+            onPressed: () async {
+              final nextPerm = await WebNotifier.requestPermission();
+              if (!mounted) return;
+              setState(() => _permission = nextPerm);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    nextPerm == 'granted'
+                        ? '🔔 웹 실시간 알림이 활성화되었습니다!'
+                        : '브라우저 알림 권한 상태: $nextPerm',
+                  ),
+                ),
+              );
+            },
+            child: const Text('알림 켜기', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
   }
 }

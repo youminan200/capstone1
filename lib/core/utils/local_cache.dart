@@ -6,5 +6,6 @@ class LocalCache {
 
   static String? read(String key) => impl.readCache(key);
   static void write(String key, String value) => impl.writeCache(key, value);
+  static void remove(String key) => impl.removeCache(key);
+  static void clearSensitive() => impl.clearSensitiveCaches();
 }
-

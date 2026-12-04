@@ -6,9 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:findy_app/core/network/api_service.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/core/utils/location_service.dart';
 import 'package:findy_app/core/utils/locker_locations.dart';
+import 'package:findy_app/core/utils/photo_matcher.dart';
+import 'package:findy_app/core/utils/pii_sanitizer.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
@@ -120,29 +123,73 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
           _isAnalyzing = true;
         });
 
-        // 사진 촬영/선택과 동시에 현재 실제 GPS 위치 좌표를 즉시 획득하여 사진과 결합
-        await _fetchCurrentLocation();
+        // 사진 촬영/선택과 동시에 GPS 위치 획득 + 픽셀 분석 + Gemini Vision AI 멀티모달 분석 병렬 수행
+        final results = await Future.wait<dynamic>([
+          _fetchCurrentLocation(),
+          PhotoMatcher.extractFromBytes(bytes),
+          ApiService.instance.analyzePhoto(
+            imageDataUri: dataUri,
+            itemType: _itemType == ItemType.lost ? 'lost' : 'found',
+            categoryHint: _selectedCategory,
+            locationHint: _locationController.text.trim(),
+          ),
+        ]);
+        final detectedSig = results[1] as PhotoSignature?;
+        final aiResp = results[2] as Map<String, dynamic>?;
+        final aiAnalysis = (aiResp != null && aiResp['mode'] == 'gemini' && aiResp['analysis'] is Map)
+            ? Map<String, dynamic>.from(aiResp['analysis'] as Map)
+            : null;
 
-        // 실제 업로드한 사진 파일명/정보 기반 자연스러운 특징 추출
-        await Future.delayed(const Duration(milliseconds: 500));
         if (!mounted) return;
 
         final fileName = picked.name.replaceAll(RegExp(r'\.[^.]+$'), '').replaceAll('_', ' ').trim();
         setState(() {
           _isAnalyzing = false;
-          _aiConfidence = 0.96;
+          _aiConfidence = (aiAnalysis?['confidenceScore'] as num?)?.toDouble() ?? 0.96;
+
+          final aiCat = aiAnalysis?['category']?.toString().trim() ?? '';
+          if (aiCat.isNotEmpty && _categories.contains(aiCat)) {
+            _selectedCategory = aiCat;
+          }
+
+          final aiTitle = aiAnalysis?['title']?.toString().trim() ?? '';
           if (_titleController.text.trim().isEmpty) {
-            if (fileName.isNotEmpty && !fileName.startsWith('image') && !fileName.startsWith('scaled')) {
+            if (aiTitle.isNotEmpty) {
+              _titleController.text = aiTitle;
+            } else if (fileName.isNotEmpty && !fileName.startsWith('image') && !fileName.startsWith('scaled')) {
               _titleController.text = fileName;
             } else {
               _titleController.text = '${_locationController.text.split(' ').take(2).join(' ')} ${_itemType == ItemType.lost ? "분실" : "습득"} $_selectedCategory';
             }
           }
-          if (_colorController.text.trim().isEmpty) {
-            _colorController.text = '실물 촬영 사진 참조';
+
+          final aiDesc = aiAnalysis?['description']?.toString().trim() ?? '';
+          if (_descriptionController.text.trim().isEmpty && aiDesc.isNotEmpty) {
+            _descriptionController.text = aiDesc;
           }
+
+          final aiBrand = aiAnalysis?['brand']?.toString().trim() ?? '';
+          if (_brandController.text.trim().isEmpty && aiBrand.isNotEmpty) {
+            _brandController.text = aiBrand;
+          }
+
+          final aiColor = aiAnalysis?['primaryColor']?.toString().trim() ?? '';
+          if (_colorController.text.trim().isEmpty) {
+            _colorController.text = aiColor.isNotEmpty
+                ? aiColor
+                : (detectedSig?.dominantColorName ?? '실물 촬영 사진 참조');
+          }
+
+          final aiTags = (aiAnalysis?['tags'] is List)
+              ? (aiAnalysis!['tags'] as List).map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+              : <String>[];
           if (_tagsController.text.trim().isEmpty) {
-            _tagsController.text = '$_selectedCategory, GPS위치인증, 실물촬영';
+            if (aiTags.isNotEmpty) {
+              _tagsController.text = [...aiTags, 'GPS위치인증'].join(', ');
+            } else {
+              final colorTag = detectedSig != null ? ', ${detectedSig.dominantColorName}' : '';
+              _tagsController.text = '$_selectedCategory$colorTag, GPS위치인증, 실물촬영';
+            }
           }
         });
 
@@ -155,7 +202,9 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '실제 사진 첨부 & 현재 GPS 위치(${_currentLatitude.toStringAsFixed(4)}, ${_currentLongitude.toStringAsFixed(4)})가 자동 설정되었습니다!',
+                    aiAnalysis != null
+                        ? '✨ Gemini Vision AI 자동 분석 & GPS(${_currentLatitude.toStringAsFixed(4)}, ${_currentLongitude.toStringAsFixed(4)})가 자동 입력되었습니다!'
+                        : '실제 사진 첨부 & 현재 GPS 위치(${_currentLatitude.toStringAsFixed(4)}, ${_currentLongitude.toStringAsFixed(4)})가 자동 설정되었습니다!',
                   ),
                 ),
               ],
@@ -189,29 +238,53 @@ class _ItemRegisterScreenState extends ConsumerState<ItemRegisterScreen> {
             _verificationQuestionController.text.trim().isNotEmpty
         ? _verificationQuestionController.text.trim()
         : null;
+    final secureRandom = Random.secure();
     final depositCode = (_itemType == ItemType.found && _issueLockerDepositCode)
         ? (_generatedDepositCode ??=
-            '${_selectedLocker?.name ?? "스마트 보관함"} #${1 + Random().nextInt(24)} · 예치PIN ${1000 + Random().nextInt(9000)}')
+            '${_selectedLocker?.name ?? "스마트 보관함"} #${1 + secureRandom.nextInt(24)} · 예치PIN ${1000 + secureRandom.nextInt(9000)}')
         : null;
+
+    final rawTitle = _titleController.text.trim();
+    final rawDesc = _descriptionController.text.trim();
+    final rawLoc = _locationController.text.trim().isNotEmpty ? _locationController.text.trim() : '대전광역시 중심부';
+    final rawCustody = _custodyLocationController.text.trim().isNotEmpty
+        ? _custodyLocationController.text.trim()
+        : '$rawLoc 인근 (${_selectedCustodyType.label})';
+
+    final hasSensitive = PiiSanitizer.containsSensitiveInfo(rawTitle) ||
+        PiiSanitizer.containsSensitiveInfo(rawDesc) ||
+        PiiSanitizer.containsSensitiveInfo(rawLoc) ||
+        PiiSanitizer.containsSensitiveInfo(rawCustody);
+
+    final safeTitle = PiiSanitizer.maskSensitiveInfo(rawTitle);
+    final safeDesc = PiiSanitizer.maskSensitiveInfo(rawDesc);
+    final safeLoc = PiiSanitizer.maskSensitiveInfo(rawLoc);
+    final safeCustody = PiiSanitizer.maskSensitiveInfo(rawCustody);
+
+    if (hasSensitive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('개인정보 보호를 위해 연락처·카드·주민번호 패턴이 자동 마스킹되었습니다.'),
+        ),
+      );
+    }
 
     final newItem = LostFoundItemEntity(
       id: 'item-${DateTime.now().millisecondsSinceEpoch}',
-      title: _titleController.text.trim(),
-      description: _descriptionController.text.trim(),
+      title: safeTitle,
+      description: safeDesc,
       type: _itemType,
       status: ItemStatus.registered,
       category: _selectedCategory,
       imageUrl: _uploadedImageDataUri,
-      locationName: _locationController.text.trim().isNotEmpty ? _locationController.text.trim() : '대전광역시 중심부',
+      locationName: safeLoc,
       latitude: _currentLatitude,
       longitude: _currentLongitude,
       date: DateTime.now(),
       userId: currentUser.id,
       userName: currentUser.name,
       custodyType: _selectedCustodyType,
-      custodyLocation: _custodyLocationController.text.trim().isNotEmpty
-          ? _custodyLocationController.text.trim()
-          : '${_locationController.text.trim()} 인근 (${_selectedCustodyType.label})',
+      custodyLocation: safeCustody,
       verificationQuestion: verificationQuestion,
       lockerDepositCode: depositCode,
       aiFeature: _brandController.text.isNotEmpty || tags.isNotEmpty

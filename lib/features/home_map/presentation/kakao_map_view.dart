@@ -15,6 +15,9 @@ class KakaoMapView extends StatelessWidget {
   final bool interactive;
   final String mapProvider; // 'kakao' | 'google'
   final int initialZoom;
+  final double? radarRadiusMeters;
+  final double? userLatitude;
+  final double? userLongitude;
 
   const KakaoMapView({
     super.key,
@@ -27,6 +30,9 @@ class KakaoMapView extends StatelessWidget {
     this.interactive = true,
     this.mapProvider = 'kakao',
     this.initialZoom = 14,
+    this.radarRadiusMeters,
+    this.userLatitude,
+    this.userLongitude,
   });
 
   @override
@@ -41,6 +47,9 @@ class KakaoMapView extends StatelessWidget {
       interactive: interactive,
       mapProvider: mapProvider,
       initialZoom: initialZoom,
+      radarRadiusMeters: radarRadiusMeters,
+      userLatitude: userLatitude,
+      userLongitude: userLongitude,
     );
   }
 }

@@ -6,6 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:findy_app/core/theme/app_theme.dart';
 import 'package:findy_app/core/network/api_service.dart';
 import 'package:findy_app/core/utils/app_update_checker.dart';
+import 'package:findy_app/core/utils/local_cache.dart';
+import 'package:findy_app/core/utils/pii_sanitizer.dart';
+import 'package:findy_app/core/utils/session_store.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 import 'package:findy_app/features/shared/presentation/providers.dart';
 import 'package:findy_app/shared/widgets/common_widgets.dart';
@@ -24,37 +27,76 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _obscurePassword = true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppUpdateChecker.checkOnce(context);
+      if (mounted) {
+        AppUpdateChecker.checkOnce(context);
+        _tryAutoLogin();
+      }
     });
+  }
+
+  Future<void> _tryAutoLogin() async {
+    final saved = await SessionStore.readSession();
+    if (saved == null || !mounted) return;
+    final restored = await ApiService.instance.restoreSession(saved.token);
+    if (!restored || !mounted) {
+      await SessionStore.clearSession();
+      return;
+    }
+    ref.read(currentUserProvider.notifier).state = saved.user;
+    ref.read(itemsProvider.notifier).loadFromDb();
+    ref.read(claimsProvider.notifier).loadFromDb();
+    if (mounted) {
+      context.go('/main');
+    }
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
   }
 
   Future<void> _handleLogin() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
 
-    if (email.isEmpty) {
+    if (email.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('아이디 또는 이메일을 입력해 주세요.')),
+        const SnackBar(content: Text('아이디(이메일)와 비밀번호를 모두 입력해 주세요.')),
       );
       return;
     }
 
     setState(() => _isLoading = true);
 
-    try {
-      // 1. Flask 백엔드 DB 로그인 검증 시도
-      final dbUser = await ApiService.instance.login(
-        username: email,
-        password: password.isNotEmpty ? password : 'default_password',
-      );
-
+    Future<void> completeLogin(UserEntity loggedUser, String snackText) async {
+      final token = ApiService.instance.sessionToken ?? '';
+      if (token.isNotEmpty) {
+        await SessionStore.saveSession(token: token, user: loggedUser);
+      }
+      ref.read(currentUserProvider.notifier).state = loggedUser;
+      ref.read(itemsProvider.notifier).loadFromDb();
+      ref.read(claimsProvider.notifier).loadFromDb();
       if (!mounted) return;
       setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(snackText)),
+      );
+      context.go('/main');
+    }
+
+    try {
+      final dbUser = await ApiService.instance.login(
+        username: email,
+        password: password,
+      );
 
       if (dbUser != null) {
         final loggedUser = UserEntity(
@@ -64,234 +106,258 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           trustScore: 100,
           isAdmin: false,
         );
-        ref.read(currentUserProvider.notifier).state = loggedUser;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('DB 인증 성공! ${loggedUser.name}님 환영합니다.')),
-        );
-        context.go('/main');
+        await completeLogin(loggedUser, 'DB 보안 인증 성공! ${loggedUser.name}님 환영합니다.');
         return;
       }
+    } on ApiAuthException catch (e) {
+      final isBuiltInDemo = email.toLowerCase() == 'user@findy.kr' && password == 'password123';
+      if (e.statusCode == 401 && isBuiltInDemo) {
+        try {
+          final seeded = await ApiService.instance.register(
+            id: 'user-demo-1',
+            username: '민경훈',
+            email: 'user@findy.kr',
+            password: 'password123',
+          );
+          if (seeded != null) {
+            final demoUser = UserEntity(
+              id: seeded['id']?.toString() ?? 'user-demo-1',
+              email: seeded['email']?.toString() ?? 'user@findy.kr',
+              name: seeded['username']?.toString() ?? '민경훈',
+              trustScore: 98,
+              isAdmin: false,
+            );
+            await completeLogin(demoUser, '체험용 계정으로 안전하게 로그인했습니다.');
+            return;
+          }
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: AppColors.error, content: Text(e.message)),
+      );
+      return;
     } catch (e) {
-      debugPrint('[Login] DB login error (fallback to local): $e');
+      debugPrint('[Login] Network/offline check: $e');
     }
 
-    // 2. 서버 미실행 또는 미가입 시 로컬 계정 fallback
     if (!mounted) return;
     setState(() => _isLoading = false);
 
+    // 오프라인 상태에서도 체험용 계정 또는 로컬 등록 계정은 이메일+비밀번호가 정확히 일치할 때만 허용
     final accounts = ref.read(registeredUsersProvider);
-    final account = accounts.where((a) => a.user.email.toLowerCase() == email.toLowerCase()).firstOrNull;
+    final matchedAccount = accounts
+        .where(
+          (a) =>
+              a.user.email.toLowerCase() == email.toLowerCase() &&
+              a.password.isNotEmpty &&
+              a.password == password,
+        )
+        .firstOrNull;
 
-    if (account != null) {
-      ref.read(currentUserProvider.notifier).state = account.user;
-      context.go('/main');
-    } else {
-      final newUser = UserEntity(
-        id: 'user-${DateTime.now().millisecondsSinceEpoch}',
-        email: email,
-        name: email.split('@').first,
-        trustScore: 100,
-        isAdmin: false,
-      );
-      ref.read(registeredUsersProvider.notifier).registerUser(newUser, password);
-      ref.read(currentUserProvider.notifier).state = newUser;
-      context.go('/main');
+    if (matchedAccount != null) {
+      await completeLogin(matchedAccount.user, '${matchedAccount.user.name}님 오프라인 세션으로 로그인했습니다.');
+      return;
     }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: AppColors.error,
+        content: Text('아이디 또는 비밀번호가 일치하지 않거나 서버에 연결할 수 없습니다.'),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 30),
-              Center(
-                child: Container(
-                  width: 76,
-                  height: 76,
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryContainer,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.2),
-                        blurRadius: 18,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.travel_explore_rounded,
-                    size: 42,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              const Center(
-                child: Text(
-                  'Findy',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.primary,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-              ),
-              const Center(
-                child: Text(
-                  'AI 스마트 분실·습득물 매칭 플랫폼',
-                  style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
-                ),
-              ),
-              const SizedBox(height: 36),
-              // 로그인 계정 힌트 및 원클릭 자동 입력 배너
-              InkWell(
-                onTap: () {
-                  setState(() {
-                    _emailController.text = 'user@findy.kr';
-                    _passwordController.text = 'password123';
-                  });
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('체험용 계정(user@findy.kr)이 자동 입력되었습니다. [로그인하기]를 눌러주세요!'),
-                      backgroundColor: AppColors.primary,
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
-                },
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryContainer.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.lightbulb_outline_rounded, color: AppColors.primary, size: 20),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '💡 빠른 로그인 힌트 (터치 시 자동 입력)',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              '아이디: user@findy.kr  |  비밀번호: password123 (또는 자유 입력)',
-                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          '자동입력',
-                          style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              AppTextField(
-                controller: _emailController,
-                labelText: '이메일 또는 아이디',
-                hintText: '예: user@findy.kr (아무 아이디나 입력 후 바로 로그인 가능)',
-                prefixIcon: Icons.email_outlined,
-                keyboardType: TextInputType.emailAddress,
-              ),
-              const SizedBox(height: 18),
-              AppTextField(
-                controller: _passwordController,
-                labelText: '비밀번호',
-                hintText: '예: password123 (8자리 이상 영문/숫자)',
-                prefixIcon: Icons.lock_outline,
-                obscureText: true,
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _emailController.text = 'user@findy.kr';
-                      _passwordController.text = 'password123';
-                    });
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('힌트: 기본 계정은 user@findy.kr / password123 입니다. (자동 입력됨)'),
-                      ),
-                    );
-                  },
-                  child: const Text('비밀번호를 잊으셨나요? (계정 힌트 보기)', style: TextStyle(color: AppColors.primary)),
-                ),
-              ),
-              const SizedBox(height: 24),
-              AppButton(
-                text: '로그인하기',
-                isLoading: _isLoading,
-                onPressed: _handleLogin,
-              ),
-              const SizedBox(height: 12),
-              AppButton(
-                text: '회원가입',
-                isOutlined: true,
-                onPressed: () => context.push('/register'),
-              ),
-              const SizedBox(height: 36),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 4,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextButton.icon(
-                    onPressed: () {
-                      final user = ref.read(currentUserProvider);
-                      ref.read(currentUserProvider.notifier).state = user.copyWith(
-                        name: '시스템 관리자',
-                      );
-                      context.go('/admin');
-                    },
-                    icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
-                    label: const Text('앱 관리자 화면', style: TextStyle(fontSize: 13)),
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryContainer,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.primary.withValues(alpha: 0.2),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.travel_explore_rounded,
+                        size: 40,
+                        color: AppColors.primary,
+                      ),
+                    ),
                   ),
-                  const Text('·', style: TextStyle(color: Colors.grey)),
-                  TextButton.icon(
-                    onPressed: () async {
-                      final uri = Uri.parse(ApiService.adminDashboardUrl);
-                      if (await canLaunchUrl(uri)) {
-                        await launchUrl(uri, mode: LaunchMode.externalApplication);
-                      } else {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('브라우저에서 ${ApiService.adminDashboardUrl} 로 접속하세요.')),
-                          );
-                        }
-                      }
+                  const SizedBox(height: 18),
+                  const Center(
+                    child: Text(
+                      'Findy',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primary,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ),
+                  const Center(
+                    child: Text(
+                      'AI 스마트 분실·습득물 매칭 플랫폼',
+                      style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  // 로그인 계정 힌트 및 원클릭 자동 입력 배너
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _emailController.text = 'user@findy.kr';
+                        _passwordController.text = 'password123';
+                      });
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('체험용 계정(user@findy.kr)이 자동 입력되었습니다. [로그인하기]를 눌러주세요!'),
+                          backgroundColor: AppColors.primary,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
                     },
-                    icon: const Icon(Icons.open_in_browser_rounded, size: 18),
-                    label: const Text('DB 뷰어 홈페이지(/admin)', style: TextStyle(fontSize: 13)),
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryContainer.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.lightbulb_outline_rounded, color: AppColors.primary, size: 20),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '빠른 로그인 힌트 (터치 시 자동 입력)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'user@findy.kr  /  password123',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              '자동입력',
+                              style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  AppTextField(
+                    controller: _emailController,
+                    labelText: '이메일 또는 아이디',
+                    hintText: '예: user@findy.kr',
+                    prefixIcon: Icons.email_outlined,
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+                  const SizedBox(height: 16),
+                  AppTextField(
+                    controller: _passwordController,
+                    labelText: '비밀번호',
+                    hintText: '8자리 이상 영문/숫자',
+                    prefixIcon: Icons.lock_outline,
+                    obscureText: _obscurePassword,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        color: AppColors.textHint,
+                        size: 20,
+                      ),
+                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _emailController.text = 'user@findy.kr';
+                          _passwordController.text = 'password123';
+                        });
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('체험용 계정(user@findy.kr / password123)이 입력되었습니다.'),
+                          ),
+                        );
+                      },
+                      child: const Text('체험 계정 자동 입력', style: TextStyle(color: AppColors.primary, fontSize: 13)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  AppButton(
+                    text: '로그인하기',
+                    isLoading: _isLoading,
+                    onPressed: _handleLogin,
+                  ),
+                  const SizedBox(height: 12),
+                  AppButton(
+                    text: '회원가입',
+                    isOutlined: true,
+                    onPressed: () => context.push('/register'),
+                  ),
+                  const SizedBox(height: 20),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        final uri = Uri.parse('${ApiService.officialWebUrl}/privacy.html');
+                        final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        if (!launched) {
+                          await launchUrl(uri, mode: LaunchMode.platformDefault);
+                        }
+                      },
+                      icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                      label: const Text('개인정보처리방침 및 보안 안내 보기', style: TextStyle(fontSize: 13)),
+                    ),
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -312,6 +378,17 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
+  bool _agreedToPrivacy = false;
+  bool _isSubmitting = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _phoneController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -319,10 +396,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       appBar: AppBar(
         title: const Text('회원가입'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
             AppTextField(
               controller: _nameController,
               labelText: '이름 / 닉네임',
@@ -339,7 +420,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             const SizedBox(height: 16),
             AppTextField(
               controller: _phoneController,
-              labelText: '휴대폰 번호',
+              labelText: '휴대폰 번호 (선택)',
               hintText: '010-0000-0000',
               prefixIcon: Icons.phone_android_outlined,
               keyboardType: TextInputType.phone,
@@ -348,59 +429,133 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             AppTextField(
               controller: _passwordController,
               labelText: '비밀번호',
-              hintText: '8자리 이상 영문/숫자 조합',
+              hintText: '8자리 이상 영문+숫자 조합',
               prefixIcon: Icons.lock_outline,
               obscureText: true,
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: _agreedToPrivacy,
+                    onChanged: (v) => setState(() => _agreedToPrivacy = v ?? false),
+                  ),
+                  const Expanded(
+                    child: Text(
+                      '개인정보 수집·이용 및 개인정보처리방침 동의 (필수)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final uri = Uri.parse('${ApiService.officialWebUrl}/privacy.html');
+                      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      if (!launched) {
+                        await launchUrl(uri, mode: LaunchMode.platformDefault);
+                      }
+                    },
+                    child: const Text('보기', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
             AppButton(
               text: '가입 완료하고 시작하기',
+              isLoading: _isSubmitting,
               onPressed: () async {
                 final name = _nameController.text.trim();
                 final email = _emailController.text.trim();
+                final password = _passwordController.text.trim();
 
-                if (name.isEmpty) {
+                if (name.length < 2) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('이름(닉네임)을 입력해주세요.')),
+                    const SnackBar(content: Text('이름(닉네임)은 2자 이상 입력해 주세요.')),
+                  );
+                  return;
+                }
+                final emailError = PiiSanitizer.validateEmail(email);
+                if (emailError != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(emailError)),
+                  );
+                  return;
+                }
+                final pwError = PiiSanitizer.validatePasswordStrength(password);
+                if (pwError != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(pwError)),
+                  );
+                  return;
+                }
+                if (!_agreedToPrivacy) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('개인정보처리방침에 동의해야 회원가입을 진행할 수 있습니다.')),
                   );
                   return;
                 }
 
-                final password = _passwordController.text.trim();
+                setState(() => _isSubmitting = true);
                 final newUser = UserEntity(
                   id: 'user-${DateTime.now().millisecondsSinceEpoch}',
-                  email: email.isNotEmpty ? email : '$name@findy.kr',
+                  email: email,
                   name: name,
                   phoneNumber: _phoneController.text.trim(),
                   trustScore: 100,
                   isAdmin: false,
                 );
 
-                // 1. Flask 백엔드 SQLite DB에 회원정보 영구 등록
                 try {
-                  await ApiService.instance.register(
+                  final created = await ApiService.instance.register(
                     username: name,
-                    password: password.isNotEmpty ? password : 'default_password',
+                    password: password,
                     email: newUser.email,
                     id: newUser.id,
                   );
+                  if (created == null) {
+                    throw Exception('회원가입 응답을 확인할 수 없습니다.');
+                  }
                 } catch (e) {
-                  debugPrint('[Register] DB register failed or offline: $e');
+                  if (!context.mounted) return;
+                  setState(() => _isSubmitting = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: AppColors.error,
+                      content: Text(e.toString().replaceFirst('Exception: ', '')),
+                    ),
+                  );
+                  return;
                 }
 
-                // 2. 앱 내 상태 갱신
+                final token = ApiService.instance.sessionToken ?? '';
+                if (token.isNotEmpty) {
+                  await SessionStore.saveSession(token: token, user: newUser);
+                }
                 ref.read(registeredUsersProvider.notifier).registerUser(newUser, password);
                 ref.read(currentUserProvider.notifier).state = newUser;
+                ref.read(itemsProvider.notifier).loadFromDb();
+                ref.read(claimsProvider.notifier).loadFromDb();
 
                 if (!context.mounted) return;
+                setState(() => _isSubmitting = false);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('$name님 환영합니다! DB 회원가입이 완료되었습니다.')),
+                  SnackBar(content: Text('$name님 환영합니다! 보안 회원가입이 완료되었습니다.')),
                 );
 
                 context.go('/main');
               },
             ),
-          ],
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -425,6 +580,13 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     final user = ref.read(currentUserProvider);
     _nameController = TextEditingController(text: user.name);
     _phoneController = TextEditingController(text: user.phoneNumber ?? '');
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
   }
 
   @override
@@ -608,6 +770,36 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                   ),
                   const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '🛡️ 개인정보·보안 보호 적용 현황',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF166534),
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          '• HTTPS/TLS 전송 암호화 및 평문 HTTP 차단\n'
+                          '• 비밀번호 scrypt 단방향 해시 & HMAC 세션 토큰 인증\n'
+                          '• 게시글·채팅 민감정보(전화/카드/주민번호) 자동 마스킹',
+                          style: TextStyle(fontSize: 11.5, color: Color(0xFF15803D), height: 1.45),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   if (kIsWeb) ...[
                     SizedBox(
                       width: double.infinity,
@@ -661,7 +853,20 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.logout, size: 18),
                       label: const Text('로그아웃'),
-                      onPressed: () => context.go('/login'),
+                      onPressed: () {
+                        ApiService.instance.clearSession();
+                        SessionStore.clearSession();
+                        LocalCache.clearSensitive();
+                        ref.read(claimsProvider.notifier).clearLocalSession();
+                        ref.read(currentUserProvider.notifier).state = const UserEntity(
+                          id: 'user-guest',
+                          email: 'guest@findy.kr',
+                          name: '게스트',
+                          trustScore: 100,
+                          isAdmin: false,
+                        );
+                        context.go('/login');
+                      },
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -701,6 +906,10 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                           userId: user.id,
                           email: user.email,
                         );
+                        ApiService.instance.clearSession();
+                        await SessionStore.clearSession();
+                        LocalCache.clearSensitive();
+                        ref.read(claimsProvider.notifier).clearLocalSession();
                         ref.read(registeredUsersProvider.notifier).removeUser(user.id);
                         ref.read(currentUserProvider.notifier).state = const UserEntity(
                           id: 'user-guest',

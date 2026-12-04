@@ -27,8 +27,8 @@
     "name": "Findy",
     "operatingSystem": "Android 7.0+",
     "applicationCategory": "UtilitiesApplication",
-    "downloadUrl": "https://findy-1-nine.vercel.app/Findy.apk?v=1.0.4",
-    "softwareVersion": "1.0.4",
+    "downloadUrl": "https://findy-1-nine.vercel.app/Findy.apk?v=1.0.12",
+    "softwareVersion": "1.0.12",
     "url": "https://findy-1-nine.vercel.app/download.html",
     "description": "AI 사진 분석과 전국 지도 기반으로 분실물·습득물과 무인 보관함을 연결하는 Findy 안드로이드 앱",
     "offers": {
@@ -177,7 +177,7 @@
         크롬 웹앱으로 즉시 사용하거나 안드로이드 APK를 바로 설치할 수 있습니다.
       </p>
       <div class="btn-row">
-        <a class="btn btn-primary" href="/Findy.apk?v=1.0.4" download="Findy-v1.0.4.apk">
+        <a class="btn btn-primary" href="/Findy.apk?v=1.0.12" download="Findy-v1.0.12.apk">
           📦 Android 앱 (Findy.apk) 다운로드
         </a>
         <a class="btn btn-secondary" href="/">
@@ -185,7 +185,20 @@
         </a>
       </div>
       <div class="meta">
-        버전 v1.0.4 · 패키지: kr.findy.lostfound · 지원 OS: Android 7.0+ · 무료
+        버전 v1.0.12 · 패키지: kr.findy.lostfound · 지원 OS: Android 7.0+ · 무료
+      </div>
+    </section>
+
+    <section class="card" style="text-align:center;">
+      <h2>📱 모바일 QR 코드로 바로 열기</h2>
+      <p style="margin:0 0 14px;font-size:13.5px;color:#475569;">
+        PC 화면에서 보고 계시다면 스마트폰 카메라로 아래 QR 코드를 스캔해 바로 다운로드 페이지에 접속하세요.
+      </p>
+      <div style="display:inline-block;padding:12px;background:#ffffff;border-radius:16px;border:1px solid #cbd5e1;box-shadow:0 4px 12px rgba(15,23,42,0.06);">
+        <canvas id="downloadQrCanvas" width="205" height="205" style="display:block;width:190px;height:190px;"></canvas>
+      </div>
+      <div style="margin-top:10px;font-size:12px;color:#64748b;word-break:break-all;">
+        https://findy-1-nine.vercel.app/download.html
       </div>
     </section>
 
@@ -193,7 +206,7 @@
       <h2>📲 안드로이드 APK 설치 방법 (1분)</h2>
       <ol>
         <li>위 <strong>[Android 앱 (Findy.apk) 다운로드]</strong> 버튼을 눌러 설치 파일을 내려받습니다.</li>
-        <li>크롬 다운로드 완료 알림에서 <code>Findy-v1.0.4.apk</code>를 누르고, 보안 안내가 뜨면 <strong>[설정 → 이 출처의 앱 허용]</strong>을 1회 켜 주세요.
+        <li>크롬 다운로드 완료 알림에서 <code>Findy-v1.0.12.apk</code>를 누르고, 보안 안내가 뜨면 <strong>[설정 → 이 출처의 앱 허용]</strong>을 1회 켜 주세요.
         </li>
         <li><strong>[설치]</strong>를 누르면 휴대폰 바탕화면에 Findy 앱 아이콘이 생성되며, 웹 버전과 동일한 실시간 DB로 연동됩니다.</li>
       </ol>
@@ -217,6 +230,154 @@
       문의: <a href="mailto:youminan2001@naver.com">youminan2001@naver.com</a>
     </div>
   </div>
+  <script>
+    (function () {
+      var N = 33;
+      var GF_EXP = new Uint8Array(512), GF_LOG = new Uint8Array(256);
+      for (var i = 0, x = 1; i < 255; i++) {
+        GF_EXP[i] = x; GF_LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d;
+      }
+      for (var i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+      function gfMul(a, b) { return (a === 0 || b === 0) ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]]; }
+      function rsGen(deg) {
+        var p = [1];
+        for (var i = 0; i < deg; i++) {
+          var next = new Array(p.length + 1).fill(0), f = GF_EXP[i];
+          for (var j = 0; j < p.length; j++) { next[j] ^= p[j]; next[j + 1] ^= gfMul(p[j], f); }
+          p = next;
+        }
+        return p;
+      }
+      function rsRem(data, ecLen) {
+        var g = rsGen(ecLen), res = new Uint8Array(data.length + ecLen);
+        res.set(data, 0);
+        for (var i = 0; i < data.length; i++) {
+          var c = res[i];
+          if (c !== 0) for (var j = 0; j < g.length; j++) res[i + j] ^= gfMul(g[j], c);
+        }
+        return res.slice(data.length);
+      }
+      function encodeV4M(text) {
+        var utf8 = new TextEncoder().encode(text), bits = [];
+        function push(v, n) { for (var i = n - 1; i >= 0; i--) bits.push((v >> i) & 1); }
+        push(4, 4); push(utf8.length, 8);
+        for (var i = 0; i < utf8.length; i++) push(utf8[i], 8);
+        push(0, Math.min(4, 512 - bits.length));
+        while (bits.length % 8 !== 0) bits.push(0);
+        var pads = [0xec, 0x11], pi = 0;
+        while (bits.length < 512) { push(pads[pi % 2], 8); pi++; }
+        var db = new Uint8Array(64);
+        for (var i = 0; i < 64; i++) {
+          var v = 0; for (var b = 0; b < 8; b++) v = (v << 1) | bits[i * 8 + b]; db[i] = v;
+        }
+        var b0 = db.slice(0, 32), b1 = db.slice(32, 64), e0 = rsRem(b0, 18), e1 = rsRem(b1, 18);
+        var fb = [];
+        for (var i = 0; i < 32; i++) {
+          for (var b = 7; b >= 0; b--) fb.push((b0[i] >> b) & 1);
+          for (var b = 7; b >= 0; b--) fb.push((b1[i] >> b) & 1);
+        }
+        for (var i = 0; i < 18; i++) {
+          for (var b = 7; b >= 0; b--) fb.push((e0[i] >> b) & 1);
+          for (var b = 7; b >= 0; b--) fb.push((e1[i] >> b) & 1);
+        }
+        while (fb.length < 807) fb.push(0);
+        var base = [], isFn = [];
+        for (var r = 0; r < N; r++) { base.push(new Int8Array(N).fill(-1)); isFn.push(new Uint8Array(N)); }
+        function setFn(r, c, v) { base[r][c] = v ? 1 : 0; isFn[r][c] = 1; }
+        function finder(r0, c0) {
+          for (var dr = -1; dr <= 7; dr++) for (var dc = -1; dc <= 7; dc++) {
+            var r = r0 + dr, c = c0 + dc;
+            if (r < 0 || r >= N || c < 0 || c >= N) continue;
+            var ok = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+            setFn(r, c, ok && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4)) ? 1 : 0);
+          }
+        }
+        finder(0, 0); finder(0, N - 7); finder(N - 7, 0);
+        for (var dr = -2; dr <= 2; dr++) for (var dc = -2; dc <= 2; dc++) setFn(26 + dr, 26 + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1 ? 1 : 0);
+        for (var i = 8; i <= N - 9; i++) { setFn(6, i, i % 2 === 0 ? 1 : 0); setFn(i, 6, i % 2 === 0 ? 1 : 0); }
+        setFn(25, 8, 1);
+        for (var i = 0; i <= 8; i++) if (i !== 6) { isFn[8][i] = 1; isFn[i][8] = 1; }
+        for (var i = 0; i < 8; i++) isFn[8][N - 1 - i] = 1;
+        for (var i = 0; i < 7; i++) isFn[N - 1 - i][8] = 1;
+        var bi = 0, dir = -1, col = N - 1;
+        while (col > 0) {
+          if (col === 6) col--;
+          var row = dir === -1 ? N - 1 : 0;
+          while (row >= 0 && row < N) {
+            for (var dx = 0; dx < 2; dx++) if (!isFn[row][col - dx]) base[row][col - dx] = bi < fb.length ? fb[bi++] : 0;
+            row += dir;
+          }
+          dir = -dir; col -= 2;
+        }
+        function fmtBits(m) {
+          var rem = m << 10;
+          for (var i = 14; i >= 10; i--) if ((rem >> i) & 1) rem ^= 0x537 << (i - 10);
+          return ((m << 10) | rem) ^ 0x5412;
+        }
+        function mFn(id, r, c) {
+          if (id === 0) return (r + c) % 2 === 0;
+          if (id === 1) return r % 2 === 0;
+          if (id === 2) return c % 3 === 0;
+          if (id === 3) return (r + c) % 3 === 0;
+          if (id === 4) return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+          if (id === 5) return ((r * c) % 2) + ((r * c) % 3) === 0;
+          if (id === 6) return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+          return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+        }
+        function pen(g) {
+          var s = 0;
+          for (var r = 0; r < N; r++) {
+            var rr = 1, rc = 1;
+            for (var i = 1; i < N; i++) {
+              if (g[r][i] === g[r][i - 1]) rr++; else { if (rr >= 5) s += rr - 2; rr = 1; }
+              if (g[i][r] === g[i - 1][r]) rc++; else { if (rc >= 5) s += rc - 2; rc = 1; }
+            }
+            if (rr >= 5) s += rr - 2; if (rc >= 5) s += rc - 2;
+          }
+          for (var r = 0; r < N - 1; r++) for (var c = 0; c < N - 1; c++) {
+            var v = g[r][c];
+            if (v === g[r][c + 1] && v === g[r + 1][c] && v === g[r + 1][c + 1]) s += 3;
+          }
+          var p1 = [1,0,1,1,1,0,1,0,0,0,0], p2 = [0,0,0,0,1,0,1,1,1,0,1];
+          for (var r = 0; r < N; r++) for (var c = 0; c <= N - 11; c++) {
+            var a = 1, b = 1, c1 = 1, d = 1;
+            for (var k = 0; k < 11; k++) {
+              if (g[r][c + k] !== p1[k]) a = 0; if (g[r][c + k] !== p2[k]) b = 0;
+              if (g[c + k][r] !== p1[k]) c1 = 0; if (g[c + k][r] !== p2[k]) d = 0;
+            }
+            if (a || b) s += 40; if (c1 || d) s += 40;
+          }
+          var dk = 0; for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (g[r][c]) dk++;
+          return s + Math.floor(Math.abs((dk * 100) / (N * N) - 50) / 5) * 10;
+        }
+        var best = null, bestS = 1e9;
+        var tl = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+        for (var m = 0; m < 8; m++) {
+          var g = base.map(function (row, r) {
+            return row.map(function (v, c) { return isFn[r][c] ? v : (v ^ (mFn(m, r, c) ? 1 : 0)); });
+          });
+          var f = fmtBits(m);
+          for (var i = 0; i < 15; i++) {
+            var bit = (f >> (14 - i)) & 1;
+            g[tl[i][0]][tl[i][1]] = bit;
+            if (i < 7) g[N - 1 - i][8] = bit; else g[8][N - 15 + i] = bit;
+          }
+          var sc = pen(g); if (sc < bestS) { bestS = sc; best = g; }
+        }
+        return best;
+      }
+      var cv = document.getElementById('downloadQrCanvas');
+      if (!cv) return;
+      var grid = encodeV4M('https://findy-1-nine.vercel.app/download.html');
+      var q = 4, tot = N + q * 2, sz = 205, ctx = cv.getContext('2d'), cell = sz / tot;
+      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, sz, sz);
+      ctx.fillStyle = '#000000';
+      for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (grid[r][c]) {
+        var x = Math.floor((c + q) * cell), y = Math.floor((r + q) * cell);
+        ctx.fillRect(x, y, Math.ceil((c + q + 1) * cell) - x, Math.ceil((r + q + 1) * cell) - y);
+      }
+    })();
+  </script>
 </body>
 
 </html>

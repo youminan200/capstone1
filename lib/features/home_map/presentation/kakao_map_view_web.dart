@@ -17,6 +17,9 @@ Widget buildKakaoMapView({
   bool interactive = true,
   String mapProvider = 'kakao',
   int initialZoom = 14,
+  double? radarRadiusMeters,
+  double? userLatitude,
+  double? userLongitude,
 }) {
   return _KakaoMapWebWidget(
     latitude: latitude,
@@ -28,6 +31,9 @@ Widget buildKakaoMapView({
     interactive: interactive,
     mapProvider: mapProvider,
     initialZoom: initialZoom,
+    radarRadiusMeters: radarRadiusMeters,
+    userLatitude: userLatitude,
+    userLongitude: userLongitude,
   );
 }
 
@@ -41,6 +47,9 @@ class _KakaoMapWebWidget extends StatefulWidget {
   final bool interactive;
   final String mapProvider;
   final int initialZoom;
+  final double? radarRadiusMeters;
+  final double? userLatitude;
+  final double? userLongitude;
 
   const _KakaoMapWebWidget({
     required this.latitude,
@@ -52,6 +61,9 @@ class _KakaoMapWebWidget extends StatefulWidget {
     this.interactive = true,
     this.mapProvider = 'kakao',
     this.initialZoom = 14,
+    this.radarRadiusMeters,
+    this.userLatitude,
+    this.userLongitude,
   });
 
   @override
@@ -64,10 +76,12 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
   web.EventListener? _messageListener;
   DateTime? _lastTapTime;
   DateTime? _lastLockerTapTime;
+  String _lastMapSignature = '';
 
   @override
   void initState() {
     super.initState();
+    _lastMapSignature = _computeMapSignature();
     _viewId = 'findy-live-map-${DateTime.now().millisecondsSinceEpoch}';
     _iframe = web.document.createElement('iframe') as web.HTMLIFrameElement;
 
@@ -187,8 +201,8 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
           'color': locker.colorHex,
         }).toList();
 
-    final markersJson = jsonEncode(compactList);
-    final lockersJson = jsonEncode(lockersList);
+    final markersJson = jsonEncode(compactList).replaceAll('</', '<\\/');
+    final lockersJson = jsonEncode(lockersList).replaceAll('</', '<\\/');
     final initialProvider = widget.mapProvider == 'google' ? 'google' : 'kakao';
 
     return '''
@@ -290,6 +304,9 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
   <script>
     var lat = ${widget.latitude};
     var lng = ${widget.longitude};
+    var radarLat = ${widget.userLatitude ?? widget.latitude};
+    var radarLng = ${widget.userLongitude ?? widget.longitude};
+    var radarRadiusMeters = ${widget.radarRadiusMeters ?? 0};
     var initialZoom = ${widget.initialZoom};
     var markers = $markersJson;
     var lockers = $lockersJson;
@@ -427,7 +444,10 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
         attribution: 'Findy Map'
       }).addTo(map);
 
+      var osmFallbackAdded = false;
       googleKrLayer.on('tileerror', function () {
+        if (osmFallbackAdded) return;
+        osmFallbackAdded = true;
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19
         }).addTo(map);
@@ -441,7 +461,17 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
         iconSize: [130, 32],
         iconAnchor: [65, 16]
       });
-      L.marker([lat, lng], { icon: userIcon, zIndexOffset: 2000 }).addTo(map);
+      L.marker([radarLat, radarLng], { icon: userIcon, zIndexOffset: 2000 }).addTo(map);
+      if (radarRadiusMeters > 0) {
+        L.circle([radarLat, radarLng], {
+          radius: radarRadiusMeters,
+          color: '#673AB7',
+          weight: 2,
+          dashArray: '6, 6',
+          fillColor: '#7C4DFF',
+          fillOpacity: 0.14
+        }).addTo(map).bindTooltip('🎯 GPS 반경 ' + Math.round(radarRadiusMeters) + 'm 탐색 구역');
+      }
 
       var detailLayer = L.layerGroup().addTo(map);
       var overviewLayer = L.layerGroup().addTo(map);
@@ -557,6 +587,18 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
     return '${list.length}:${list.first.id}:${list.last.id}';
   }
 
+  String _itemsSignature(List<LostFoundItemEntity> list) {
+    if (list.isEmpty) return '';
+    return '${list.length}:${list.take(40).map((e) => '${e.id}:${e.status.name}:${e.custodyLocation}').join('|')}';
+  }
+
+  String _computeMapSignature() {
+    return '${widget.latitude.toStringAsFixed(4)},${widget.longitude.toStringAsFixed(4)},'
+        '${widget.mapProvider},${widget.initialZoom},'
+        '${widget.radarRadiusMeters ?? 0},${(widget.userLatitude ?? 0).toStringAsFixed(4)},${(widget.userLongitude ?? 0).toStringAsFixed(4)},'
+        '${_itemsSignature(widget.items)},${_lockersSignature(widget.lockers)}';
+  }
+
   @override
   void didUpdateWidget(covariant _KakaoMapWebWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -565,12 +607,9 @@ class _KakaoMapWebWidgetState extends State<_KakaoMapWebWidget> {
       _iframe.style.pointerEvents = widget.interactive ? 'auto' : 'none';
     }
 
-    if (oldWidget.latitude != widget.latitude ||
-        oldWidget.longitude != widget.longitude ||
-        oldWidget.items != widget.items ||
-        _lockersSignature(oldWidget.lockers) != _lockersSignature(widget.lockers) ||
-        oldWidget.mapProvider != widget.mapProvider ||
-        oldWidget.initialZoom != widget.initialZoom) {
+    final nextSig = _computeMapSignature();
+    if (nextSig != _lastMapSignature) {
+      _lastMapSignature = nextSig;
       _iframe.srcdoc = _buildMapHtml().toJS;
     }
   }

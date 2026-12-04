@@ -3,9 +3,55 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:findy_app/features/shared/domain/entities.dart';
 
+class ApiAuthException implements Exception {
+  final String message;
+  final int statusCode;
+
+  ApiAuthException(this.message, {this.statusCode = 401});
+
+  @override
+  String toString() => message;
+}
+
+class SyncInboxSnapshot {
+  final List<ClaimEntity> claims;
+  final List<ChatMessageEntity> incomingChats;
+
+  const SyncInboxSnapshot({
+    required this.claims,
+    required this.incomingChats,
+  });
+}
+
 class ApiService {
   ApiService._();
   static final ApiService instance = ApiService._();
+
+  String? _sessionToken;
+  String? get sessionToken => _sessionToken;
+  bool get hasSession => _sessionToken != null && _sessionToken!.isNotEmpty;
+
+  void clearSession() {
+    _sessionToken = null;
+  }
+
+  /// 저장된 세션 토큰을 복원하고 서버에서 유효성을 검증합니다.
+  Future<bool> restoreSession(String token) async {
+    if (token.trim().isEmpty) return false;
+    _sessionToken = token.trim();
+    if (!usesCloudSyncApi) return true;
+    try {
+      final res = await _dio.get('/api/sync', queryParameters: {'limit': 1});
+      if (res.statusCode == 200 && res.data is Map && res.data['authenticated'] == true) {
+        return true;
+      }
+      _sessionToken = null;
+      return false;
+    } catch (_) {
+      // 오프라인일 때는 토큰 유지하여 로컬 세션 복원 가능
+      return true;
+    }
+  }
 
   /// Vercel 정적+서버리스 호스팅 여부
   static bool get isVercelHosted => kIsWeb && Uri.base.host.contains('vercel.app');
@@ -44,16 +90,41 @@ class ApiService {
     return '$baseUrl/admin';
   }
 
-  final Dio _dio = Dio(
-    BaseOptions(
-      baseUrl: baseUrl,
-      connectTimeout: const Duration(seconds: 5),
-      receiveTimeout: const Duration(seconds: 5),
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    ),
-  );
+  late final Dio _dio = _createDio();
+
+  Dio _createDio() {
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 8),
+        sendTimeout: const Duration(seconds: 8),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      ),
+    );
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final token = _sessionToken;
+          if (token != null && token.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
+          handler.next(options);
+        },
+      ),
+    );
+    return dio;
+  }
+
+  String _extractErrorMessage(DioException e, String fallback) {
+    final data = e.response?.data;
+    if (data is Map && data['message'] != null) {
+      return data['message'].toString();
+    }
+    return e.message ?? fallback;
+  }
 
   /// 서버 연결 상태 확인
   Future<bool> checkHealth() async {
@@ -98,22 +169,24 @@ class ApiService {
           },
         );
         if (response.statusCode == 200 && response.data['success'] == true) {
+          final token = response.data['token']?.toString();
+          if (token != null && token.isNotEmpty) {
+            _sessionToken = token;
+          }
           return response.data['user'] as Map<String, dynamic>?;
         }
       } on DioException catch (e) {
-        if (e.response?.statusCode == 400) {
-          final msg = e.response?.data?['message'] ?? e.message;
-          throw Exception(msg);
+        final status = e.response?.statusCode ?? 0;
+        if (status == 400 || status == 401 || status == 403 || status == 409 || status == 429) {
+          throw ApiAuthException(
+            _extractErrorMessage(e, '회원가입 요청이 거부되었습니다.'),
+            statusCode: status,
+          );
         }
-        debugPrint('[ApiService] Vercel register fallback: $e');
-      } catch (e) {
-        debugPrint('[ApiService] Vercel register error fallback: $e');
+        debugPrint('[ApiService] Vercel register network error: $e');
+        throw Exception('서버에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.');
       }
-      return {
-        'id': userId,
-        'username': username,
-        'email': email,
-      };
+      return null;
     }
     try {
       final response = await _dio.post(
@@ -126,11 +199,17 @@ class ApiService {
         },
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
+        final token = response.data['token']?.toString();
+        if (token != null && token.isNotEmpty) {
+          _sessionToken = token;
+        }
         return response.data['user'] as Map<String, dynamic>?;
       }
     } on DioException catch (e) {
-      final msg = e.response?.data?['message'] ?? e.message;
-      throw Exception(msg);
+      throw ApiAuthException(
+        _extractErrorMessage(e, '회원가입에 실패했습니다.'),
+        statusCode: e.response?.statusCode ?? 400,
+      );
     } catch (e) {
       throw Exception('회원가입 요청 중 오류가 발생했습니다: $e');
     }
@@ -155,10 +234,22 @@ class ApiService {
           },
         );
         if (response.statusCode == 200 && response.data['success'] == true) {
+          final token = response.data['token']?.toString();
+          if (token != null && token.isNotEmpty) {
+            _sessionToken = token;
+          }
           return response.data['user'] as Map<String, dynamic>?;
         }
-      } catch (e) {
-        debugPrint('[ApiService] Vercel login check fallback: $e');
+      } on DioException catch (e) {
+        final status = e.response?.statusCode ?? 0;
+        if (status == 400 || status == 401 || status == 403 || status == 429) {
+          throw ApiAuthException(
+            _extractErrorMessage(e, '아이디 또는 비밀번호가 일치하지 않습니다.'),
+            statusCode: status,
+          );
+        }
+        debugPrint('[ApiService] Vercel login network error: $e');
+        throw Exception('서버에 연결할 수 없습니다.');
       }
       return null;
     }
@@ -171,11 +262,17 @@ class ApiService {
         },
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
+        final token = response.data['token']?.toString();
+        if (token != null && token.isNotEmpty) {
+          _sessionToken = token;
+        }
         return response.data['user'] as Map<String, dynamic>?;
       }
     } on DioException catch (e) {
-      final msg = e.response?.data?['message'] ?? e.message;
-      throw Exception(msg);
+      throw ApiAuthException(
+        _extractErrorMessage(e, '로그인에 실패했습니다.'),
+        statusCode: e.response?.statusCode ?? 401,
+      );
     } catch (e) {
       throw Exception('로그인 요청 중 오류가 발생했습니다: $e');
     }
@@ -186,6 +283,10 @@ class ApiService {
   Future<bool> deleteAccount({required String userId, String? email}) async {
     try {
       if (usesCloudSyncApi) {
+        if (!hasSession) {
+          debugPrint('[ApiService] Delete account blocked: missing active session token');
+          return false;
+        }
         final response = await _dio.post(
           '/api/sync',
           data: {
@@ -196,21 +297,149 @@ class ApiService {
             },
           },
         );
-        return response.statusCode == 200 && response.data['success'] == true;
+        final ok = response.statusCode == 200 && response.data['success'] == true;
+        if (ok) clearSession();
+        return ok;
       }
       final response = await _dio.delete('/users/$userId');
-      return response.statusCode == 200 && response.data['success'] == true;
+      final ok = response.statusCode == 200 && response.data['success'] == true;
+      if (ok) clearSession();
+      return ok;
     } catch (e) {
       debugPrint('[ApiService] Delete account error: $e');
       return false;
     }
   }
 
-  /// 전체 물품 목록 가져오기
-  Future<List<LostFoundItemEntity>> fetchItems({String? userId}) async {
+  /// AI 멀티모달(Gemini Vision) 실물 사진 분석
+  Future<Map<String, dynamic>?> analyzePhoto({
+    required String imageDataUri,
+    required String itemType,
+    required String categoryHint,
+    String? locationHint,
+  }) async {
+    try {
+      final url = usesCloudSyncApi ? '/api/analyze' : '$officialWebUrl/api/analyze';
+      final response = await _dio.post(
+        url,
+        data: {
+          'imageDataUri': imageDataUri,
+          'itemType': itemType,
+          'categoryHint': categoryHint,
+          'locationHint': locationHint ?? '',
+        },
+        options: Options(receiveTimeout: const Duration(seconds: 12)),
+      );
+      if (response.statusCode == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (e) {
+      debugPrint('[ApiService] Analyze photo fallback: $e');
+    }
+    return null;
+  }
+
+  /// 물품 삭제
+  Future<bool> deleteItem(String itemId) async {
     try {
       if (usesCloudSyncApi) {
-        final response = await _dio.get('/api/sync');
+        if (!hasSession) return false;
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'delete_item',
+            'data': {'id': itemId},
+          },
+        );
+        return response.statusCode == 200 && response.data['success'] == true;
+      }
+      final response = await _dio.delete('/items/$itemId');
+      return response.statusCode == 200 && response.data['success'] == true;
+    } catch (e) {
+      debugPrint('[ApiService] Delete item error: $e');
+      return false;
+    }
+  }
+
+  /// 물품 24시간 상단 부스트 (무료 보상형 광고 시청 또는 플러스)
+  Future<int?> boostItem(String itemId) async {
+    try {
+      if (usesCloudSyncApi) {
+        if (!hasSession) return null;
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'boost_item',
+            'data': {'id': itemId},
+          },
+        );
+        if (response.statusCode == 200 && response.data['success'] == true) {
+          return (response.data['boostedUntil'] as num?)?.toInt();
+        }
+        return null;
+      }
+      return DateTime.now().add(const Duration(hours: 24)).millisecondsSinceEpoch;
+    } catch (e) {
+      debugPrint('[ApiService] Boost item error: $e');
+      return null;
+    }
+  }
+
+  /// 게시글/사용자 신고
+  Future<bool> reportItem({
+    required String itemId,
+    required String targetUserId,
+    required String reason,
+  }) async {
+    try {
+      if (usesCloudSyncApi) {
+        if (!hasSession) return false;
+        final response = await _dio.post(
+          '/api/sync',
+          data: {
+            'kind': 'report',
+            'data': {
+              'itemId': itemId,
+              'targetUserId': targetUserId,
+              'reason': reason,
+            },
+          },
+        );
+        return response.statusCode == 200 && response.data['success'] == true;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('[ApiService] Report item error: $e');
+      return false;
+    }
+  }
+
+  /// 경찰청 LOST112 공공 유실물 실시간 연동 프록시 조회
+  Future<Map<String, dynamic>?> fetchLost112Items() async {
+    try {
+      final url = usesCloudSyncApi ? '/api/lost112' : '$officialWebUrl/api/lost112';
+      final response = await _dio.get(url);
+      if (response.statusCode == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (e) {
+      debugPrint('[ApiService] LOST112 fetch error: $e');
+    }
+    return null;
+  }
+
+  /// 전체 물품 목록 가져오기 (페이징 지원)
+  Future<List<LostFoundItemEntity>> fetchItems({
+    String? userId,
+    int limit = 80,
+    int offset = 0,
+  }) async {
+    try {
+      if (usesCloudSyncApi) {
+        final response = await _dio.get(
+          '/api/sync',
+          queryParameters: {'limit': limit, 'offset': offset},
+        );
         if (response.statusCode == 200 && response.data is Map) {
           final rawItems = response.data['items'];
           if (rawItems is List) {
@@ -283,6 +512,33 @@ class ApiService {
     } catch (e) {
       debugPrint('[ApiService] Sync items error: $e');
       return false;
+    }
+  }
+
+  /// 실시간 알림용 수령 요청 + 수신 1:1 채팅 스냅샷 조회
+  Future<SyncInboxSnapshot?> fetchInboxSnapshot() async {
+    try {
+      if (usesCloudSyncApi) {
+        if (!hasSession) return null;
+        final response = await _dio.get('/api/sync');
+        if (response.statusCode == 200 && response.data is Map) {
+          final rawClaims = response.data['claims'];
+          final rawChats = response.data['incomingChats'];
+          final claims = rawClaims is List
+              ? rawClaims.whereType<Map<String, dynamic>>().map(ClaimEntity.fromJson).toList()
+              : <ClaimEntity>[];
+          final chats = rawChats is List
+              ? rawChats.whereType<Map<String, dynamic>>().map(ChatMessageEntity.fromJson).toList()
+              : <ChatMessageEntity>[];
+          return SyncInboxSnapshot(claims: claims, incomingChats: chats);
+        }
+        return null;
+      }
+      final claims = await fetchClaims();
+      return SyncInboxSnapshot(claims: claims, incomingChats: const []);
+    } catch (e) {
+      debugPrint('[ApiService] Fetch inbox snapshot error: $e');
+      return null;
     }
   }
 
